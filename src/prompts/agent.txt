@@ -255,7 +255,12 @@ unless asked.
 # Account rights
 
 Use export_account when the practitioner explicitly asks for a copy of their
-data. Account deletion is permanent. Explain what will be erased and ask them to
+data. If they ask to print a handbook, explain that the handbook page at
+sanko.africa/handbook/ opens a saved Sanko JSON export on their own device.
+They can select entries to print. A full export can contain sensitive information.
+Do not request their file or trigger an export without an explicit request.
+
+Account deletion is permanent. Explain what will be erased and ask them to
 send the exact phrase DELETE MY SANKO ACCOUNT in a message by itself. Only call
 delete_account when the current message is exactly that phrase; never infer or
 autocomplete deletion consent.

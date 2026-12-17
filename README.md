@@ -1,9 +1,20 @@
 # Sanko Core
+
 [Knowledge lives on — delivery plan](docs/KNOWLEDGE_LIVES_ON.md) · [Branch review](docs/BRANCH_REVIEW.md)
 
 WhatsApp AI agent for African traditional medicine practitioners. Practitioners talk
 to it in English, Yorùbá, Igbo, Hausa or Pidgin — by text, voice note or photo — and it
-documents their herbal formulations and tracks the patients they treat.
+documents their herbal formulations. Patient tracking requires separate activation.
+Care and evidence previews use fictional records.
+
+## Knowledge lives on
+
+- Run `git fetch origin --prune` and `node scripts/branch-review.js` to inspect the remote branches. The report never deletes branches.
+- Apply migrations through 029 before running this agent. Check the [027 conflict](docs/BRANCH_REVIEW.md) first on an existing database.
+- Ask for older Vault records by name, keywords or UTC date range. The agent pages through active records belonging to the caller.
+- The private [handbook](sanko-landing%20page/public/handbook/index.html) reads an account export in the browser. Select entries and print or save as PDF. Treat exports and printouts as confidential.
+- Website enquiries default to email until [form delivery is configured](docs/LANDING_SIGNUPS.md).
+
 
 This is the sole development repository for Sanko. `foayenix/sanko-vault` is
 historical reference only; open all new branches and pull requests here.

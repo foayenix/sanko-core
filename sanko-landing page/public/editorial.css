@@ -48,11 +48,9 @@
   footer p{margin:0;font-size:13px;color:var(--muted)}
   footer p+p{margin-top:8px}
 
-  @media(max-width:620px){dl.others>div{grid-template-columns:1fr;gap:2px}}
+
 
   main{padding-bottom:72px}
-  article{padding:1.35rem 0;border-bottom:1px solid var(--rule)}
-  article h2{margin:0 0 .75rem}
   main img{display:block;width:100%;margin:2rem 0 0;aspect-ratio:2/1;object-fit:cover}
   .next{display:inline-block;margin:1.75rem 0;padding:.9em 1.3em;background:var(--chartreuse);color:#080840;font-weight:700;text-decoration:none}
   summary{cursor:pointer;font-weight:700}

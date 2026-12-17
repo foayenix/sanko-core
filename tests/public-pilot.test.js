@@ -1,0 +1,38 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync, existsSync } = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '..', 'sanko-landing page', 'public');
+const read = file => readFileSync(path.join(root, file), 'utf8');
+
+test('pilot pages link to existing local routes and keep structured data valid', () => {
+  for (const route of ['landing-v2', 'practitioners', 'about', 'partners', 'research',
+    'programmes', 'atlas', 'journal', 'handbook']) {
+    const html = read(route + '/index.html');
+    for (const [, href] of html.matchAll(/href="(\/[^"#]*)/g)) {
+      const target = href.endsWith('/') && href !== '/' ? href + 'index.html' : href;
+      assert.ok(existsSync(path.join(root, target)), route + ' links to ' + href);
+    }
+    for (const [, schema] of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+      assert.ok(JSON.parse(schema)['@context']);
+    }
+  }
+});
+
+test('an unconfigured pilot has two contact routes without exposing dead forms', () => {
+  const html = read('landing-v2/index.html');
+  assert.equal((html.match(/<form [^>]* hidden/g) ?? []).length, 2);
+  assert.equal((html.match(/href="mailto:/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /not connected in this preview/);
+  assert.match(html, /data-plant-count/);
+  assert.doesNotMatch(read('about/index.html'), /0 records leaving|347 local names/);
+});
+
+test('handbook file processing is isolated from network and account storage', () => {
+  const html = read('handbook/index.html');
+  assert.match(html, /connect-src 'none'/);
+  assert.match(html, /form-action 'none'/);
+  assert.doesNotMatch(html, /\.innerHTML|localStorage|sessionStorage|<script src|fetch\(/);
+  assert.match(html, /article:not\(\.selected\)/);
+});
