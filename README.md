@@ -643,6 +643,8 @@ Run the migrations in order in the Supabase SQL editor:
 016_landing_enquiries.sql                   ← public form submissions
 018_specimens.sql                           ← practitioner-named plant photographs
 019_inbound_message_recovery.sql            ← inbound payloads + recovery of unfinished turns
+…
+028_landing_enquiry_decisions.sql           ← attributed sign-up decisions; narrower anon insert
 ```
 
 `npm run migrate:status` shows what is applied and what is not. Migration 017 is
@@ -927,3 +929,6 @@ Both portals also need migration `025_portal_rate_limits.sql` and a
 Use `npm run test:evidence` with a dedicated local `EVIDENCE_TEST_DB_URL`, or
 `npm run preview:evidence` for the fictional browser flow. Both create isolated
 throwaway databases; neither invokes live Auth, WhatsApp or a model.
+`EVIDENCE_TEST_DB_URL` must be a loopback Postgres 16 where you can create
+databases; both create the Supabase roles (`anon`, `authenticated`,
+`service_role`) if they are missing.
