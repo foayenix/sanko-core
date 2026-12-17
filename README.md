@@ -1,4 +1,5 @@
 # Sanko Core
+[Knowledge lives on — delivery plan](docs/KNOWLEDGE_LIVES_ON.md) · [Branch review](docs/BRANCH_REVIEW.md)
 
 WhatsApp AI agent for African traditional medicine practitioners. Practitioners talk
 to it in English, Yorùbá, Igbo, Hausa or Pidgin — by text, voice note or photo — and it
