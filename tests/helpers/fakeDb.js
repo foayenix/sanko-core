@@ -214,11 +214,19 @@ function installFakeDb() {
       }
       return row;
     },
-    async listFormulations(practitioner_id, limit = 10) {
-      return store.formulations
-        .filter(f => f.practitioner_id === practitioner_id && f.status === 'active')
-        .slice(-limit)
-        .reverse();
+    async searchVault(owner, { query = '', from, to, offset = 0 }, limit) {
+      const fold = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const words = fold(query).trim().split(/\s+/);
+      return store.formulations.filter(f => {
+        const date = f.created_at.slice(0, 10);
+        if (f.practitioner_id !== owner || f.status !== 'active' ||
+            (from && date < from) || (to && date > to)) return false;
+        const text = fold([f.short_code, f.condition_local, f.condition_std, f.notes,
+          f.preparation?.method, f.preparation?.medium,
+          ...f.plants.flatMap(p => [p.local_name, p.botanical, p.common_english, p.part_used])].join(' '));
+        return words.every(word => text.includes(word));
+      }).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.short_code.localeCompare(a.short_code))
+        .slice(offset, offset + limit);
     },
     async getFormulationByShortCode(short_code, practitioner_id) {
       return store.formulations.find(

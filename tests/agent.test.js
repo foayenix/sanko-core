@@ -1762,3 +1762,36 @@ describe('lookup_plant', () => {
     assert.equal(looked.botanical, fake.store.formulations[0].plants[0].botanical);
   });
 });
+
+describe('Vault retrieval by remembered details', () => {
+  it('finds older entries, keeps local spelling private and pages through matches', async () => {
+    const p = fake.store.seedPractitioner();
+    for (let i = 0; i < 30; i++) {
+      const plant = i === 0 ? 'Ẹ̀fínrín' : 'atale';
+      await executeTool('save_formulation', {
+        plants: [{ local_name: plant, part_used: 'leaf' }], notes: 'private note',
+        preparation: { method: 'infusion' }, confidence_score: 0.91,
+      }, ctx(p));
+    }
+    const search = input => executeTool('list_formulations', input, ctx(p));
+    const found = await search({ query: 'efinrin infusion' });
+    assert.equal(found.count, 1);
+    assert.equal(found.formulations[0].short_code, 'FM-00001');
+    assert.deepEqual(Object.keys(found.formulations[0]), ['short_code', 'condition', 'saved_on']);
+    const first = await search({ query: 'leaf', limit: 25 });
+    assert.equal(first.next_offset, 25);
+    const last = await search({ query: 'leaf', offset: first.next_offset });
+    assert.equal(last.count, 5);
+    assert.equal(last.next_offset, null);
+    assert.equal((await search({ query: 'private', to: '1990-01-01' })).count, 0);
+    assert.equal((await search({ query: 'infusion', from: found.formulations[0].saved_on })).next_offset, 10);
+  });
+
+  it('rejects invalid dates, offsets, empty filters and owner overrides', async () => {
+    const p = fake.store.seedPractitioner();
+    for (const input of [{ from: '2026-02-29' }, { from: '2026-02-10', to: '2026-01-01' },
+      { offset: -1 }, { offset: 2.5 }, { query: '%%' }, { query: ' ' }, { practitioner_id: p.id }]) {
+      assert.equal((await executeTool('list_formulations', input, ctx(p))).ok, false);
+    }
+  });
+});

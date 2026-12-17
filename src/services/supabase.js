@@ -136,16 +136,13 @@ async function saveFormulation({ practitioner_id, source_media_id, structured, o
   return data;
 }
 
-// Returns the 10 most recent active formulations for a practitioner (PRD §5.4)
-async function listFormulations(practitioner_id, limit = 10) {
-  const { data, error } = await getClient()
-    .from('formulations')
-    .select('id, short_code, condition_local, condition_std, created_at, source_media_id')
-    .eq('practitioner_id', practitioner_id)
-    .eq('status', 'active')
-    .order('created_at', { ascending: false })
-    .limit(limit);
-  if (error) throw new Error(error.message);
+// Filter on the database so the model only receives summaries of matching rows.
+async function searchVault(practitionerId, { query, from, to, offset = 0 }, limit) {
+  const { data, error } = await getClient().rpc('search_vault_formulations', {
+    p_owner: practitionerId, p_query: query ?? null, p_from: from ?? null,
+    p_to: to ?? null, p_offset: offset, p_limit: limit,
+  });
+  if (error) throw new Error('Vault search unavailable. Please retry later.');
   return data ?? [];
 }
 
@@ -1684,7 +1681,7 @@ module.exports = {
   uploadVoiceNote,
   uploadPhoto,
   saveFormulation,
-  listFormulations,
+  searchVault,
   getFormulation,
   getFormulationByShortCode,
   getSignedMediaUrl,

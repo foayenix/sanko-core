@@ -165,10 +165,16 @@ const TOOLS = [
   },
   {
     name: 'list_formulations',
-    description: 'List the practitioner\'s most recent saved formulations, newest first.',
+    description: 'Search the whole private Vault by keywords or date, newest first. Without filters, list recent records.',
     input_schema: {
       type: 'object',
-      properties: { limit: { type: 'number', minimum: 1, maximum: 25, description: 'Default 10, max 25.' } },
+      properties: {
+        query: { type: 'string', minLength: 1, maxLength: 160, description: 'Plant names, parts, condition, preparation or notes. All words must match. Accents optional.' },
+        from: { type: 'string', format: 'date', description: 'First saved date, inclusive YYYY-MM-DD (UTC).' },
+        to: { type: 'string', format: 'date', description: 'Last saved date, inclusive YYYY-MM-DD (UTC).' },
+        offset: { type: 'number', integer: true, minimum: 0, maximum: 2147483647, description: 'Use next_offset to see further matches.' },
+        limit: { type: 'number', integer: true, minimum: 1, maximum: 25, description: 'Default 10, max 25.' },
+      },
     },
   },
   {
@@ -543,10 +549,18 @@ const EXECUTORS = {
 
   async list_formulations(input, { practitioner }) {
     const limit = _clamp(input.limit, 10, 1, 25);
-    const rows = await db.listFormulations(practitioner.id, limit);
+    if (input.from && input.to && input.from > input.to) {
+      return { ok: false, error: 'The first date must be on or before the last date.' };
+    }
+    if (input.query && !/[\p{L}\p{N}]/u.test(input.query)) {
+      return { ok: false, error: 'Please provide a plant name or other search words.' };
+    }
+    const matches = await db.searchVault(practitioner.id, input, limit + 1);
+    const rows = matches.slice(0, limit);
     await db.writeAuditEvent({ subject_id: practitioner.id, actor_id: practitioner.id, action: 'read', resource_type: 'formulations', metadata: { count: rows.length } });
     return {
       count: rows.length,
+      next_offset: matches.length > limit ? (input.offset ?? 0) + limit : null,
       formulations: rows.map(r => ({
         short_code: r.short_code,
         condition: r.condition_std || r.condition_local || 'unspecified',

@@ -1094,3 +1094,25 @@ test('WhatsApp-first care and evidence journeys', async t => {
     },
   );
 });
+
+test('Vault RPC returns owner-scoped, literal, accent-insensitive summaries', async () => {
+  const owner = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  await sql(`insert into practitioners (id,phone_number) values
+    ('${owner}', '+2348000009991'), ('${other}', '+2348000009992');
+    insert into formulations (practitioner_id, status, plants, notes, confidence_score, created_at)
+    select p, s, '[{"local_name":"Ẹ̀fínrín","botanical":"Ocimum","part_used":"leaf"}]',
+      'fictional text', 0.9, '2026-02-28T23:59:59Z' from
+      (values ('${owner}'::uuid,'active'), ('${other}','active'), ('${owner}','deleted'),
+      ('${owner}','draft')) records(p,s);`);
+  const rpcCall = (query, dates = 'null,null') =>
+    `public.search_vault_formulations('${owner}','${query}',${dates},0,10)`;
+  const count = async (...args) => sql(`set role service_role; select count(*) from ${rpcCall(...args)}`);
+  assert.equal(await count('efinrin leaf'), '1');
+  assert.equal(await count('OCIMUM fictional', "'2026-02-28','2026-02-28'"), '1');
+  assert.equal(await count('efinrin', "'2026-03-01',null"), '0');
+  assert.equal(await count('efi%'), '0');
+  for (const role of ['anon','authenticated']) {
+    await assert.rejects(sql(`set role ${role}; select * from ${rpcCall('leaf')}`), /permission denied/i);
+  }
+});
