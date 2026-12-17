@@ -105,9 +105,8 @@
       id: 'apply-form',
       table: 'test_applications',
       trap: 'company',
-      preview: 'Applications are not connected yet — your number was not sent or stored.',
       sending: 'Sending…',
-      done: 'Thank you. We review each application before granting access, and the Sanko agent will message you once your number is approved.',
+      done: 'Thank you. We review each application before granting access, and will contact you with next steps.',
       build: function (form) {
         var name = value(form, 'name');
         var phone = value(form, 'phone');
@@ -122,7 +121,6 @@
       id: 'partner-form',
       table: 'partnership_enquiries',
       trap: 'website',
-      preview: 'Form delivery is not connected yet — nothing was sent.',
       sending: 'Sending…',
       done: 'Thank you. We will come back to you at the address you gave.',
       build: function (form) {
@@ -144,7 +142,7 @@
 
   FORMS.forEach(function (spec) {
     var form = document.getElementById(spec.id);
-    if (!form) return;
+    if (!form || !DB_READY) return;
     var note = form.querySelector('.form-note');
     var button = form.querySelector('button[type="submit"]');
 
@@ -156,7 +154,6 @@
       /* A filled honeypot is a bot. Report success and post nothing. */
       if (value(form, spec.trap)) { say(spec.done); form.reset(); return; }
 
-      if (!DB_READY) { say(spec.preview); return; }
 
       var built = spec.build(form);
       if (built.error) { say(built.error); return; }
@@ -173,5 +170,6 @@
         if (button) button.disabled = false;
       });
     });
+    form.hidden = false;
   });
 })();

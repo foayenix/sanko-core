@@ -8,9 +8,8 @@ under **Sign-ups** at `/admin`.
 ## Current state
 
 - Production values in `sanko-landing page/public/landing-v2/config.js` are
-  blank. Until they are filled in, both forms stay in preview mode on the live
-  site: they say delivery is not connected and store nothing.
-- Nothing submitted before this switch was kept.
+  blank. Until they are filled in, the site offers direct email links instead of showing disconnected forms.
+- Email opens a local email application. It creates no admin record. Verify the inbox and the deployed repository before advertising access.
 
 ## Switch them on
 

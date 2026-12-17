@@ -76,6 +76,16 @@
       "id": "wikidata-vernacular-candidates",
       "ingestion_status": "discovery_only",
       "publication_status": "active"
+    },
+    {
+      "id": "anpdb-african-natural-products",
+      "ingestion_status": "reference_only",
+      "publication_status": "active"
+    },
+    {
+      "id": "anses-2019-sa-0155-herbal-supplements",
+      "ingestion_status": "reference_only",
+      "publication_status": "active"
     }
   ],
   "policy": {

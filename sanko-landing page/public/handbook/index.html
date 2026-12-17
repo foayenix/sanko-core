@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>My herbal handbook · Sanko Vault</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f2e8;color:#17134f;font:17px/1.5 system-ui,sans-serif}
+main,header>div{max-width:900px;margin:auto;padding:clamp(20px,5vw,54px)}
+header{background:#080840;color:#f5f2e8}header a{color:#c8f35b;text-decoration:none}
+small,header a{font:bold .8rem monospace;letter-spacing:.1em;text-transform:uppercase}
+h1{font-size:clamp(2.4rem,7vw,4.6rem);line-height:1;letter-spacing:-.06em;margin:26px 0}
+p{max-width:65ch}button,input{font:inherit;max-width:100%}button{padding:.7em 1em;border:1px solid #17134f;background:transparent;color:inherit;font-weight:650;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}#print{background:#c8f35b}
+.actions{display:flex;gap:.8rem;flex-wrap:wrap}article{border-top:1px solid #17134f;padding:1.5em 0;overflow-wrap:anywhere}
+h2{margin:.5rem 0;font-size:1.65rem;line-height:1.2}label{display:block;margin:0 0 1em;font-weight:bold}
+input[type=checkbox]{accent-color:#17134f;width:1.25em;height:1.25em;vertical-align:middle}
+#list{margin-top:2em}#owner,#date{overflow-wrap:anywhere}
+@page{margin:18mm}
+@media print{
+ .controls,label,header a,article:not(.selected){display:none}
+ body,header{background:white;color:#111;font-size:11pt}header>div,main{padding:0}
+ h1{font-size:30pt}article{break-inside:avoid}h2{font-size:16pt}
+}
+</style>
+</head>
+<body>
+<header><div>
+<a href="/">Sanko / Vault</a>
+<h1>My herbal handbook</h1>
+<strong id="owner"></strong>
+<p id="date"></p>
+<p>Private practice records. These entries describe what the practitioner recorded. They do not establish botanical identity, safety or effectiveness.</p>
+</div></header>
+<main>
+<div class="controls">
+<h2>Choose your Vault export</h2>
+<p>Ask Sanko on WhatsApp to export your account. Save the JSON file on your own device and open it here. This page reads it locally and uploads nothing.</p>
+<p>Only active formulations are shown. Check the entries you want to print or save as a PDF. Keep both files private, especially on shared devices. Clearing the page leaves your downloaded files on the device.</p>
+<label>Account export <input id="file" type="file" accept=".json,application/json"></label>
+<p id="status" role="status">No file selected.</p>
+<div class="actions"><button id="print" disabled>Print selected</button><button id="clear">Clear this page</button></div>
+</div>
+<div id="list"></div>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+let generation = 0;
+function clearPage() {
+  generation++;
+  el('file').value = '';
+  el('list').replaceChildren();
+  el('owner').textContent = '';
+  el('date').textContent = '';
+  el('status').textContent = 'No file selected.';
+  el('print').disabled = true;
+}
+function showCount() {
+  const count = el('list').querySelectorAll('.selected').length;
+  el('status').textContent = count + ' of ' + el('list').childElementCount + ' active records selected.';
+  el('print').disabled = !count;
+}
+function add(parent, tag, value) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  parent.append(node);
+  return node;
+}
+function words(...fields) {
+  return fields.filter(x => (typeof x === 'string' && x.trim()) || Number.isFinite(x)).join(' · ');
+}
+function entry(f) {
+  const page = document.createElement('article');
+  const label = add(page, 'label', ' Include ' + f.short_code);
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  label.prepend(box);
+  box.addEventListener('change', () => {
+    page.classList.toggle('selected', box.checked);
+    showCount();
+  });
+  add(page, 'small', words(f.short_code, f.created_at?.slice(0,10), f.original_language));
+  add(page, 'h2', words(f.condition_local || f.condition_std) || 'Formulation');
+  const plants = add(page, 'ul', '');
+  for (const p of f.plants ?? []) {
+    add(plants, 'li', words(p.local_name, p.part_used, p.quantity_raw, p.botanical));
+  }
+  const prep = f.preparation;
+  const dose = f.dosage;
+  const preparation = words(prep?.method, prep?.medium, Number.isFinite(prep?.duration_minutes) && prep.duration_minutes + ' min');
+  const amount = words(dose?.amount, dose?.frequency, Number.isFinite(dose?.duration_days) && dose.duration_days + ' days');
+  if (preparation) add(page, 'p', 'Recorded preparation — ' + preparation);
+  if (amount) add(page, 'p', 'Recorded use — ' + amount);
+  el('list').append(page);
+}
+el('file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  clearPage();
+  if (!file) return;
+  const current = generation;
+  try {
+    const data = JSON.parse(await file.text());
+    if (current !== generation) return;
+    const { practitioner, formulations } = data.account;
+    if (!practitioner?.id || !Array.isArray(formulations)) throw new Error();
+    el('owner').textContent = words(practitioner.display_name);
+    el('date').textContent = 'Sanko Vault · Exported ' + data.exported_at.slice(0,10);
+    for (const f of formulations) {
+      if (f.status === 'active' && f.practitioner_id === practitioner.id) entry(f);
+    }
+    showCount();
+  } catch {
+    if (current !== generation) return;
+    clearPage();
+    el('status').textContent = 'This file could not be read. Choose a Sanko account export in JSON format.';
+  }
+});
+el('clear').addEventListener('click', clearPage);
+el('print').addEventListener('click', () => window.print());
+window.addEventListener('pagehide', clearPage);
+</script>
+</body>
+</html>

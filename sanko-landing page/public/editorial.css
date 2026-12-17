@@ -1,0 +1,63 @@
+:root{
+    --brand-indigo:#17134F;--field-indigo:#080840;--deep-indigo:#030326;--mineral:#F5F2E8;
+    --chartreuse:#C8F35B;--copper-ink:#9F3E29;--ink:#090A23;--indigo-line:#34346B;
+    --mineral-muted:#C9C6D5;--ink-muted:#565369;
+    --ground:var(--mineral);--surface:#EFEBDE;--text:var(--ink);--muted:var(--ink-muted);
+    --heading:var(--brand-indigo);--rule:#CFC9B8;--accent:var(--copper-ink);
+    --band:var(--brand-indigo);--band-text:var(--mineral);--band-muted:var(--mineral-muted);
+  }
+  @media(prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --ground:var(--field-indigo);--surface:#0E0E4A;--text:var(--mineral);--muted:var(--mineral-muted);
+      --heading:var(--mineral);--rule:var(--indigo-line);--accent:var(--chartreuse);
+      --band:var(--deep-indigo);--band-text:var(--mineral);--band-muted:var(--mineral-muted);
+    }
+  }
+  :root[data-theme="dark"]{
+    --ground:var(--field-indigo);--surface:#0E0E4A;--text:var(--mineral);--muted:var(--mineral-muted);
+    --heading:var(--mineral);--rule:var(--indigo-line);--accent:var(--chartreuse);
+    --band:var(--deep-indigo);--band-text:var(--mineral);--band-muted:var(--mineral-muted);
+  }
+
+  @font-face{font-family:"Archivo";src:url("/fonts/archivo-variable.woff2") format("woff2");font-weight:400 900;font-display:swap}
+  @font-face{font-family:"IBM Plex Mono";src:url("/fonts/ibm-plex-mono-regular.woff2") format("woff2");font-weight:400;font-display:swap}
+  @font-face{font-family:"IBM Plex Mono";src:url("/fonts/ibm-plex-mono-semibold.woff2") format("woff2");font-weight:600;font-display:swap}
+
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ground);color:var(--text);font-family:"Archivo",system-ui,sans-serif;font-size:16px;line-height:1.65;-webkit-font-smoothing:antialiased}
+  a{color:inherit;text-underline-offset:.22em}
+  :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+  .skip{position:absolute;left:-9999px}
+  .skip:focus{left:16px;top:16px;z-index:9;padding:10px 14px;background:var(--accent);color:var(--mineral)}
+
+  .masthead{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:18px max(22px,calc((100vw - 820px)/2));background:var(--band);color:var(--band-text)}
+  .lockup{display:flex;align-items:center;gap:9px;font-weight:900;letter-spacing:.1em;text-transform:uppercase;font-size:14px;text-decoration:none}
+  .lockup svg{width:18px;height:18px}
+  .masthead nav{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--band-muted);display:flex;gap:18px;flex-wrap:wrap}
+
+  main{width:min(820px,calc(100% - 44px));margin:0 auto;padding:52px 0 20px}
+  .eyebrow{margin:0;font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  h1{margin:12px 0 0;font-size:clamp(36px,5.6vw,58px);font-weight:900;line-height:1;letter-spacing:-.035em;color:var(--heading);text-wrap:balance;max-width:17ch}
+  .lead{margin:22px 0 0;font-size:20px;max-width:64ch}
+  h2{margin:52px 0 0;font-size:24px;font-weight:800;letter-spacing:-.02em;color:var(--heading);text-wrap:balance;max-width:32ch}
+  h3{margin:30px 0 6px;font-size:17px;font-weight:800;color:var(--heading)}
+  p{max-width:66ch}
+  p+p{margin-top:14px}
+
+  footer{width:min(820px,calc(100% - 44px));margin:56px auto 0;padding:24px 0 48px;border-top:1px solid var(--rule)}
+  footer p{margin:0;font-size:13px;color:var(--muted)}
+  footer p+p{margin-top:8px}
+
+  @media(max-width:620px){dl.others>div{grid-template-columns:1fr;gap:2px}}
+
+  main{padding-bottom:72px}
+  article{padding:1.35rem 0;border-bottom:1px solid var(--rule)}
+  article h2{margin:0 0 .75rem}
+  main img{display:block;width:100%;margin:2rem 0 0;aspect-ratio:2/1;object-fit:cover}
+  .next{display:inline-block;margin:1.75rem 0;padding:.9em 1.3em;background:var(--chartreuse);color:#080840;font-weight:700;text-decoration:none}
+  summary{cursor:pointer;font-weight:700}
+  details{margin:2rem 0}
+  .eyebrow{color:var(--accent)}
+  main a:focus-visible{outline-color:var(--heading)}
+  .index{margin:2rem 0;display:flex;flex-wrap:wrap;gap:1rem;border-block:1px solid var(--rule);padding:1.2rem 0}
+  .index a{font-weight:650}
