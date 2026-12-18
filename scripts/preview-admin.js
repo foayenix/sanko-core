@@ -118,8 +118,44 @@ fixture.signups = {
   attribution: true,
 };
 
+const reviewExamples = [
+  { id: 'demo-1', submitted_at: ago(310), submitted_by: 'OP-DEMO', code: 'FM-00245', field: 'notes',
+    before: 'Fresh leaves', after: 'Dried leaves', note: 'The fictional speaker repeated “dried” at the end of the recording.' },
+  { id: 'demo-2', submitted_at: ago(85), submitted_by: 'OP-DEMO',
+    plant: { local_name: 'Ẹ̀fínrín', botanical: 'Ocimum gratissimum', language: 'Yorùbá', region: 'Ogun',
+      source: 'Fictional herbarium exercise. Confirm the specimen and citation before any release.' } },
+  { id: 'demo-3', submitted_at: ago(510), submitted_by: 'OP-DEMO', code: 'FM-00246', field: 'notes',
+    before: 'Leaf', after: 'Young leaf', decision: 'returned', reason: 'Confirm the wording with the speaker first.',
+    decided_by: fixture.operator.ref, decided_at: ago(370) },
+];
+function snapshot() {
+  const pending = reviewExamples.filter(r => !r.decision).sort((a,b) => a.submitted_at.localeCompare(b.submitted_at));
+  const recent = reviewExamples.filter(r => r.decision).sort((a,b) => b.decided_at.localeCompare(a.decided_at));
+  const summary = r => ({ ...r, short_code: r.code, local_name: r.plant?.local_name });
+  return { ...fixture, approvals: { state: 'ready', pending: pending.map(summary), recent: recent.map(summary), total: pending.length } };
+}
+function exampleRecord(code) {
+  const r = fixture.formulations.find(f => f.short_code === code);
+  return { condition_std: r?.condition_std, condition_local: r?.condition_local, plants: [{ local_name: 'Example leaf' }],
+    preparation: null, dosage: null, notes: 'Fresh leaves' };
+}
+app.post(['/admin/api/owner/:action', '/admin/api/review/correction'], express.json(), (req,res) => {
+  const body = req.body;
+  const row = reviewExamples.find(r => r.id === body.id);
+  if (req.params.action === 'record') return res.json(exampleRecord(body.code));
+  if (req.params.action === 'detail') return res.json(row);
+  if (req.params.action === 'decision') {
+    if (!row || row.decision) return res.sendStatus(409);
+    Object.assign(row, { decision: body.decision, reason: body.reason, decided_by: fixture.operator.ref, decided_at: ago(0) });
+  } else {
+    reviewExamples.push({ id: 'demo-' + (reviewExamples.length + 1), submitted_by: fixture.operator.ref, submitted_at: ago(0),
+      ...(req.params.action === 'plant' ? { plant: body } : { code: body.short_code, field: body.field, before: exampleRecord(body.short_code)[body.field], after: body.after_value, note: body.note }) });
+  }
+  res.json({ ok: true });
+});
+
 app.use('/admin/assets', express.static(path.join(__dirname, '..', 'sanko-landing page', 'public', 'fonts')));
-app.get('/admin', (_req, res) => res.type('html').send(renderAdminPage(fixture)));
+app.get('/admin', (_req, res) => res.type('html').send(renderAdminPage(snapshot())));
 
 // Decisions in the preview change nothing durable; they echo what the server would.
 app.post('/admin/api/signups/applications/:id/decision', express.json(), (req, res) => {
@@ -150,4 +186,6 @@ app.get('/admin/preview/page.svg', (_req, res) => {
 app.get('/simulator', (_req, res) => res.type('html').send('<p>Sanko simulator preview</p>'));
 
 const port = Number(process.env.ADMIN_PREVIEW_PORT || process.env.PORT || 4174);
-app.listen(port, '127.0.0.1', () => console.log(`Admin preview: http://127.0.0.1:${port}/admin`));
+if (require.main === module) app.listen(port, '127.0.0.1', () => console.log(`Admin preview: http://127.0.0.1:${port}/admin`));
+
+module.exports = { snapshot, exampleRecord, reviewExamples };

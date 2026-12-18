@@ -1,10 +1,11 @@
+const ownerPage = require('./ownerPage');
 const fs = require('fs');
 const path = require('path');
 const plants = require('../data/plant_lookup_v1.json');
 
 const LANDING_COUNT_PATH = path.join(__dirname, '..', 'sanko-landing page', 'public', 'landing', 'plant-count.js');
 
-function renderAdminPage({ counts, practitioners, formulations, flagged, usage, corrections, quality, transcripts = [], signups = null, evaluation = null, backup = null, governance = null, operator = null, runtime }) {
+function renderAdminPage({ approvals, counts, practitioners, formulations, flagged, usage, corrections, quality, transcripts = [], signups = null, evaluation = null, backup = null, governance = null, operator = null, runtime }) {
   const now = new Date();
   const queue = _reviewQueue(flagged);
   const recent = _recentActivity(formulations, flagged.events);
@@ -26,17 +27,9 @@ function renderAdminPage({ counts, practitioners, formulations, flagged, usage, 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow">
   <title>Sanko Control Room</title>
-  <style>${_styles()}</style>
+  <style>${_styles()}${ownerPage.styles}</style>
 </head>
 <body>
-<!--
-THESIS: Attention is the primary unit; this control room refuses the metric-wall dashboard.
-OWN-WORLD: Signal-indigo shell, mineral-white ledger surfaces, chartreuse actions, square registry controls, and one-pixel evidence rules.
-STORY: The owner sees what needs review, inspects provenance, proposes a revision, confirms a diff, and leaves an attributable history.
-FIRST VIEWPORT: Fixed left navigation, a broad review ledger in the centre, and a narrow service-status rail on the right; the review action is primary.
-FORM: Attention ledger with inline evidence workbench; grounded structure 6; seed 6dda9e89.
-FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
--->
 <a class="skip-link" href="#main">Skip to main content</a>
 <div class="app-shell">
   <aside class="sidebar" aria-label="Control room navigation">
@@ -46,7 +39,8 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
     </div>
     <div class="private-label">Private control room</div>
     <nav class="nav-list">
-      ${_navButton('today', 'Today', 'home', true, queue.length)}
+      ${_navButton('today', 'Today', 'home', true)}
+      ${_navButton('approvals', 'Approvals', 'check', false, approvals?.total)}
       ${_navButton('review', 'Review', 'inbox', false, queue.length)}
       ${_navButton('plants', 'Plants', 'leaf')}
       ${_navButton('signups', 'Sign-ups', 'signup', false, signups?.counts.pending ?? 0)}
@@ -61,7 +55,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
     <div class="sidebar-foot">
       <div class="admin-avatar" aria-hidden="true">FA</div>
       <div><strong>${_esc(operator?.username || 'Felix')}</strong><span>${operator ? `${_esc(operator.ref)}${operator.legacy ? ' · shared password' : ''}` : 'Allowlisted owner'}</span></div>
-      <button class="icon-button" type="button" aria-label="Account options">${_icon('more')}</button>
+      <button class="icon-button" type="button" data-open-view="security" aria-label="Account security">${_icon('more')}</button>
     </div>
   </aside>
 
@@ -71,22 +65,23 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
       <label class="global-search">
         ${_icon('search')}
         <span class="sr-only">Search control room</span>
-        <input type="search" placeholder="Search records, people or plants" data-global-search>
+        <input type="search" placeholder="Search this section" data-global-search>
         <kbd>⌘ K</kbd>
       </label>
       <div class="topbar-state"><span class="status-dot"></span> Status snapshot loaded</div>
-      <button class="icon-button notification-button" type="button" aria-label="Notifications">${_icon('bell')}<span>${queue.length}</span></button>
+      <button class="icon-button notification-button" type="button" data-open-view="review" aria-label="Open flagged items">${_icon('bell')}<span>${queue.length}</span></button>
     </header>
 
     <main id="main" class="main">
       ${runtime.preview ? `<div class="preview-banner">${_icon('info')}<strong>Synthetic preview data</strong><span>This local fixture does not contain live practitioner records.</span></div>` : ''}
-      ${_todayView({ now, counts, queue, recent, runtime, usage, backup, mappingCount: plants.length, speciesCount, failureCount })}
+      ${_todayView({ approvals, signups, readings: runtime.readingsUnavailable ? null : transcripts.filter(t => !t.reviewed_at).length, now, counts, queue, recent, runtime, usage, backup, mappingCount: plants.length, speciesCount, failureCount })}
+      ${ownerPage.view(approvals, _esc, _date, _icon)}
       ${_reviewView(queue, operator)}
       ${_plantsView({ speciesCount, landingSynced })}
       ${_signupsView(signups, now)}
       ${_practitionersView(practitioners)}
-      ${_vaultView({ counts, formulations })}
-      ${_transcriptView(transcripts, operator)}
+      ${_vaultView({ counts, formulations, approvals })}
+      ${runtime.readingsUnavailable ? '<section class="view" data-view="transcripts"><h1>Readings unavailable</h1><p>Check the database connection and migration 011.</p></section>' : _transcriptView(transcripts, operator)}
       ${_qualityView({ unknownCount, counts, corrections, quality, evaluation, runtime, proxyRate })}
       ${_systemView({ runtime, usage, failureCount, landingSynced, mappingCount: plants.length })}
       ${_securityView(runtime, governance, operator)}
@@ -99,7 +94,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 </html>`;
 }
 
-function _todayView({ now, counts, queue, recent, runtime, usage, backup, mappingCount, speciesCount, failureCount }) {
+function _todayView({ approvals, signups, readings, now, counts, queue, recent, runtime, usage, backup, mappingCount, speciesCount, failureCount }) {
   const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' });
   return `<section class="view is-active" data-view="today" aria-labelledby="today-title">
     <div class="page-heading">
@@ -107,16 +102,17 @@ function _todayView({ now, counts, queue, recent, runtime, usage, backup, mappin
       <button class="button secondary" type="button" data-refresh>${_icon('refresh')} Refresh</button>
     </div>
 
+    ${ownerPage.priorities(approvals, signups, readings, _icon)}
     <div class="today-grid">
       <div class="attention-column">
         <div class="attention-header">
-          <div><h2>Needs review</h2><p>One queue across knowledge quality and delivery failures.</p></div>
-          <span class="count-block">${queue.length}<small>open</small></span>
+          <div><h2>Flagged items</h2><p>Low confidence, unresolved names and delivery failures.</p></div>
+          <span class="count-block">${queue.length}<small>flags</small></span>
         </div>
         <div class="queue-list compact">
           ${queue.length ? queue.slice(0, 6).map(_queueRow).join('') : _emptyQueue()}
         </div>
-        <button class="text-action" type="button" data-open-view="review">Open full review inbox ${_icon('arrow')}</button>
+        <button class="text-action" type="button" data-open-view="review">Inspect flagged items ${_icon('arrow')}</button>
 
         <div class="activity-section">
           <div class="section-line"><h2>Recent activity</h2><span>Latest recorded events</span></div>
@@ -141,7 +137,7 @@ function _todayView({ now, counts, queue, recent, runtime, usage, backup, mappin
         <div class="rail-section quick-actions">
           <h2>Quick actions</h2>
           <button type="button" data-open-view="plants" data-focus="plant-name">${_icon('plus')} Add a plant name</button>
-          <button type="button" data-open-view="plants" data-focus="plant-import">${_icon('upload')} Import mappings</button>
+          <button type="button" data-open-view="plants" data-focus="plant-import">${_icon('upload')} Inspect CSV file</button>
           <a href="/simulator">${_icon('message')} Open simulator</a>
         </div>
       </aside>
@@ -280,7 +276,7 @@ function _plantsView({ speciesCount, landingSynced }) {
       <div><strong>${plants.length}</strong><span>Local-name mappings</span></div>
       <div><strong>${speciesCount}</strong><span>Distinct named species</span></div>
       <div><strong>v1</strong><span>Published index</span></div>
-      <p>These counts stay separate: several local names may refer to one species, and identities can remain unconfirmed.</p>
+      <p>Several local names may refer to one species. Some identities still need confirmation.</p>
     </div>
     <div class="dictionary-layout">
       <div class="registry-panel">
@@ -291,17 +287,17 @@ function _plantsView({ speciesCount, landingSynced }) {
       </div>
       <aside class="editor-panel">
         <h2>Propose one mapping</h2>
-        <p>Creates a reviewable revision. It does not replace the source file.</p>
+        <p>Check the name and citation before sending them for private review.</p>
         <form data-plant-form>
           <label>Local name<input id="plant-name" name="local_name" required placeholder="e.g. dongoyaro"></label>
           <label>Botanical grouping<input name="botanical" placeholder="Leave blank if unconfirmed"></label>
-          <div class="form-pair"><label>Language<select name="language"><option>Not recorded</option><option>Yoruba</option><option>Hausa</option><option>Igbo</option><option>English</option></select></label><label>Region<input name="region" placeholder="Optional"></label></div>
-          <label>Source or evidence<textarea name="source" rows="3" required placeholder="Who supplied this name, or what record supports it?"></textarea></label>
+          <div class="form-pair"><label>Language<input name="language" maxlength="70" placeholder="Language or dialect"></label><label>Region<input name="region" placeholder="Optional"></label></div>
+          <label>Source or evidence<textarea name="source" rows="3" required placeholder="Public citation or reference only. Leave out personal details."></textarea></label>
           <button class="button primary" type="submit">Preview proposed mapping</button>
         </form>
         <div class="proposal-preview" data-plant-preview hidden></div>
         <div class="import-block" id="plant-import">
-          <h2>Import CSV</h2><p>Validation and conflict preview comes before any publish step.</p>
+          <h2>CSV preview only</h2><p>File details only. Bulk import is unavailable.</p>
           <label class="file-drop">${_icon('upload')}<strong>Choose a CSV file</strong><span>local_name, botanical, language, region, source</span><input type="file" accept=".csv,text/csv" data-csv-input></label>
           <div class="import-preview" data-import-preview hidden></div>
         </div>
@@ -391,25 +387,25 @@ function _practitionersView(practitioners) {
     <div class="registry-panel">
       <label class="table-search">${_icon('search')}<input type="search" placeholder="Search name, identifier or language" data-table-search="practitioners-table"></label>
       <div class="table-wrap"><table class="data-table" id="practitioners-table"><thead><tr><th>Practitioner</th><th>Language</th><th>Consent</th><th>Last active</th><th>Knowledge records</th><th>Status</th><th></th></tr></thead><tbody>
-        ${practitioners.length ? practitioners.map(person => `<tr data-search="${_esc(`${person.display_name || ''} ${person.phone_number || ''} ${person.preferred_language || ''} ${person.region || ''} ${person.tradition || ''}`.toLowerCase())}"><td><strong>${_esc(person.display_name || 'Name not supplied')}</strong><small>${_maskPhone(person.phone_number)}${person.region ? ` · ${_esc(person.region)}` : ''}</small></td><td>${_language(person.preferred_language)}</td><td>${_termsTag(person)}</td><td>${_date(person.last_active_at)}</td><td><span class="muted">Open scoped record view</span></td><td>${_registrationTag(person)}</td><td><button class="row-action" type="button" data-toast="Account controls require step-up authentication.">${_icon('more')}<span class="sr-only">Account actions</span></button></td></tr>`).join('') : '<tr><td colspan="7" class="empty-cell">No practitioners yet.</td></tr>'}
+        ${practitioners.length ? practitioners.map(person => `<tr data-search="${_esc(`${person.display_name || ''} ${_maskPhone(person.phone_number)} ${person.preferred_language || ''} ${person.region || ''} ${person.tradition || ''}`.toLowerCase())}"><td><strong>${_esc(person.display_name || 'Name not supplied')}</strong><small>${_maskPhone(person.phone_number)}${person.region ? ` · ${_esc(person.region)}` : ''}</small></td><td>${_language(person.preferred_language)}</td><td>${_termsTag(person)}</td><td>${_date(person.last_active_at)}</td><td><span class="muted">See Vault</span></td><td>${_registrationTag(person)}</td><td><button class="row-action" type="button" data-toast="Account controls require step-up authentication.">${_icon('more')}<span class="sr-only">Account actions</span></button></td></tr>`).join('') : '<tr><td colspan="7" class="empty-cell">No practitioners yet.</td></tr>'}
       </tbody></table></div>
     </div>
   </section>`;
 }
 
-function _vaultView({ counts, formulations }) {
+function _vaultView({ counts, formulations, approvals }) {
   return `<section class="view" data-view="vault" aria-labelledby="vault-title">
-    <div class="page-heading"><div><h1 id="vault-title">Vault records</h1><p>Inspect, flag, propose a correction, archive with reason, or restore. Never silently overwrite.</p></div><button class="button secondary" type="button" disabled title="Step-up authentication is not implemented">${_icon('download')} Scoped export</button></div>
+    <div class="page-heading"><div><h1 id="vault-title">Vault records</h1><p>Review up to 100 recent records. Suggestions preserve the original.</p></div><button class="button secondary" type="button" disabled title="Step-up authentication is not implemented">${_icon('download')} Scoped export</button></div>
     <div class="record-tabs" aria-label="Available vault record views">
       <span class="is-active" aria-current="page">Formulations <b>${counts.formulations}</b></span><span>Patients <b>${counts.patients}</b><small>not connected</small></span><span>Treatments <b>${counts.treatments}</b><small>not connected</small></span><span>Corrections <small>not connected</small></span><span>Archived <small>not connected</small></span>
     </div>
     <div class="registry-panel">
       <label class="table-search">${_icon('search')}<input type="search" placeholder="Search code, condition or owner" data-table-search="vault-table"></label>
       <div class="table-wrap"><table class="data-table" id="vault-table"><thead><tr><th>Record</th><th>Condition</th><th>Owner</th><th>Confidence</th><th>Recorded</th><th>Permitted actions</th></tr></thead><tbody>
-        ${formulations.length ? formulations.map(record => `<tr data-search="${_esc(`${record.short_code || ''} ${record.condition_std || ''} ${record.condition_local || ''} ${record.practitioners?.display_name || ''}`.toLowerCase())}"><td><strong>${_esc(record.short_code || 'Uncoded')}</strong><small>Formulation · original retained</small></td><td>${_esc(record.condition_std || record.condition_local || 'Not standardised')}</td><td>${_esc(record.practitioners?.display_name || 'Unattributed')}</td><td>${_confidence(record.confidence_score)}</td><td>${_date(record.created_at)}</td><td><div class="inline-actions"><button type="button" data-toast="Record detail is read-only in this prototype.">View</button><button type="button" data-toast="A correction proposal will preserve the original.">Propose</button><button type="button" data-toast="Archiving requires a reason and step-up authentication.">Archive</button></div></td></tr>`).join('') : '<tr><td colspan="6" class="empty-cell">No active formulations yet.</td></tr>'}
+        ${formulations.length ? formulations.map(record => `<tr data-search="${_esc(`${record.short_code || ''} ${record.condition_std || ''} ${record.condition_local || ''} ${record.practitioners?.display_name || ''}`.toLowerCase())}"><td><strong>${_esc(record.short_code || 'Uncoded')}</strong><small>Formulation · original retained</small></td><td>${_esc(record.condition_std || record.condition_local || 'Not standardised')}</td><td>${_esc(record.practitioners?.display_name || 'Unattributed')}</td><td>${_confidence(record.confidence_score)}</td><td>${_date(record.created_at)}</td><td><div class="inline-actions">${approvals?.state === 'ready' && record.short_code ? `<button type="button" data-vault-code="${_esc(record.short_code)}">View &amp; propose</button>` : 'Summary only'}</div></td></tr>`).join('') : '<tr><td colspan="6" class="empty-cell">No active formulations yet.</td></tr>'}
       </tbody></table></div>
     </div>
-    <p class="governance-foot">No ordinary Edit or Delete action is available. Archives are reversible and every administrative action belongs in the audit history.</p>
+    <p class="governance-foot">Opening the correction form logs your operator reference. Changes to saved knowledge remain with the practitioner.</p>
   </section>`;
 }
 
@@ -420,7 +416,7 @@ function _qualityView({ unknownCount, counts, corrections, quality, evaluation, 
   const rateTone = rate == null ? 'neutral' : rate >= 25 ? 'bad' : rate >= 10 ? 'warn' : 'good';
   const attributed = quality ? `${quality.attributedSaves} of ${quality.totalSaves} saves carry a model; records saved before instrumentation do not.` : 'Model attribution is not instrumented.';
   return `<section class="view" data-view="quality" aria-labelledby="quality-title">
-    <div class="page-heading"><div><h1 id="quality-title">AI quality</h1><p>Evidence that Sanko is improving safely—not a scorecard for practitioners.</p></div><button class="button primary" type="button" disabled title="Requires passing tests and step-up confirmation">Promote model</button></div>
+    <div class="page-heading"><div><h1 id="quality-title">AI quality</h1><p>Compare feedback, corrections and test results.</p></div><button class="button primary" type="button" disabled title="Requires passing tests and step-up confirmation">Promote model</button></div>
     <div class="quality-ledger">
       ${_qualityMeasure('Unknown-plant proxy', proxyRate(unknownCount, counts.formulations), 'Unknown-plant events ÷ active formulations. Instrumentation should replace this proxy.', unknownCount ? 'warn' : 'good')}
       ${_qualityMeasure('Low-confidence rate', proxyRate(counts.flagged, counts.formulations), `${counts.flagged} active formulations below 75% confidence.`, counts.flagged ? 'warn' : 'good')}
@@ -548,7 +544,7 @@ function _systemView({ runtime, usage, failureCount, landingSynced, mappingCount
 function _securityView(runtime, governance, operator) {
   const configuredCount = Object.values(runtime.configured).filter(Boolean).length;
   return `<section class="view" data-view="security" aria-labelledby="security-title">
-    <div class="page-heading"><div><h1 id="security-title">Security and audit</h1><p>One owner, a narrow authority boundary, and a complete administrative record.</p></div><span class="security-score warn">Interim authentication</span></div>
+    <div class="page-heading"><div><h1 id="security-title">Security and audit</h1><p>Check account access and review editorial decisions.</p></div><span class="security-score warn">Interim authentication</span></div>
     ${operator?.legacy
       ? `<div class="auth-warning">${_icon('warning')}<div><strong>You are signed in with the shared password.</strong><p>Every correction, confirmation and promotion you record is attributed to <code>${_esc(operator.ref)}</code> rather than to a person. Create an account with <code>npm run admin:account</code> and remove ADMIN_PASSWORD.</p></div></div>`
       : `<div class="auth-warning">${_icon('warning')}<div><strong>Basic Authentication over an allowlisted account.</strong><p>Actions are attributed to <code>${_esc(operator?.ref || 'unknown')}</code>. Passkey or authenticator verification is still required before exports, publishing and archive controls are enabled.</p></div></div>`}
@@ -559,7 +555,7 @@ function _securityView(runtime, governance, operator) {
       </ul></div>
     </div>
     ${_governancePanel(governance)}
-    <div class="registry-panel audit-panel"><div class="section-line"><h2>Administrative audit log</h2><span>Required before mutations ship</span></div><div class="audit-empty">${_icon('history')}<div><strong>No administrative action ledger is connected.</strong><p>Every proposal, confirmation, archive, restore, export and publish event should appear here with actor, time, reason and source.</p></div></div></div>
+    <div class="registry-panel audit-panel"><div class="section-line"><h2>Editorial history</h2><button type="button" data-open-view="approvals">Open decisions</button></div><p>Each decision includes an operator, timestamp and reason. Vault detail reads are logged separately in the database.</p></div>
   </section>`;
 }
 
@@ -703,6 +699,12 @@ function _script() {
       }
 
       function openView(name, focusId) {
+        const search = document.querySelector('[data-global-search]');
+        if (search.value) {
+          search.value = '';
+          search.dispatchEvent(new Event('input'));
+        }
+        search.closest('label').hidden = !['today','review','vault','plants','practitioners','signups','approvals','transcripts'].includes(name);
         views.forEach(view => view.classList.toggle('is-active', view.dataset.view === name));
         navButtons.forEach(button => {
           const active = button.dataset.openView === name;
@@ -736,6 +738,9 @@ function _script() {
         if (!form) return;
         const value = form.querySelector('[data-proposal-value]').value.trim();
         const field = form.querySelector('[data-proposal-field]').value;
+        if (openOwnerProposal) return openOwnerProposal(form.dataset.shortCode, {
+          field, value, note: form.querySelector('[data-proposal-note]').value.trim(),
+        });
         let after = value;
         // plants, preparation and dosage are jsonb columns; a reviewer may paste
         // JSON or prose. Prose is stored as-is rather than silently discarded.
@@ -765,7 +770,9 @@ function _script() {
         if (!transcriptEditor) return;
         const template = document.querySelector('[data-transcript-data="'+CSS.escape(id)+'"]');
         if (!template) return;
-        const data = JSON.parse(template.innerHTML.replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'));
+        const data = JSON.parse(template.content.textContent);
+        if (transcriptEditor.querySelector('[data-transcript-save]').disabled) return;
+        transcriptEditor.querySelector('[data-transcript-note]').value = '';
         const isPage = data.kind === 'photo';
         transcriptEditor.hidden = false;
         transcriptEditor.dataset.mediaId = data.id;
@@ -788,6 +795,7 @@ function _script() {
         try {
           const response = await fetch('/admin/api/media/'+encodeURIComponent(data.id)+'/source', { headers: { 'X-Sanko-Admin': '1' } });
           const body = await response.json();
+          if (transcriptEditor.dataset.mediaId !== id) return;
           if (!body.url) throw new Error(body.error || 'no source');
           if (isPage) image.src = body.url; else audio.src = body.url;
         } catch { showToast(isPage ? 'The page image could not be loaded.' : 'Audio could not be loaded for this voice note.'); }
@@ -795,17 +803,28 @@ function _script() {
 
       async function saveTranscript(button) {
         button.disabled = true;
+        const mediaId = transcriptEditor.dataset.mediaId;
+        const field = transcriptEditor.querySelector('[data-transcript-text]');
+        const note = transcriptEditor.querySelector('[data-transcript-note]');
+        field.disabled = note.disabled = true;
         try {
           const result = await post('/admin/api/review/transcript', {
-            media_id: transcriptEditor.dataset.mediaId,
-            transcript: transcriptEditor.querySelector('[data-transcript-text]').value,
-            note: transcriptEditor.querySelector('[data-transcript-note]').value.trim(),
+            media_id: mediaId, transcript: field.value, note: note.value.trim(),
           });
           showToast(result.changed ? 'Reading corrected. The machine output is kept as the before-value.' : 'No change to save.');
           if (result.changed) {
-            const row = document.querySelector('[data-transcript-row="'+CSS.escape(transcriptEditor.dataset.mediaId)+'"]');
+            const template = document.querySelector('[data-transcript-data="'+CSS.escape(mediaId)+'"]');
+            const updated = JSON.parse(template.content.textContent);
+            updated.transcript = field.value.trim();
+            template.content.textContent = JSON.stringify(updated);
+            const row = document.querySelector('[data-transcript-row="'+CSS.escape(mediaId)+'"]');
             if (row) {
-              row.querySelector('.transcript-cell').textContent = transcriptEditor.querySelector('[data-transcript-text]').value;
+              if (!row.children[4].querySelector('.good')) {
+                decrementTask(3);
+                const count = document.querySelector('[data-priority="3"] b').textContent;
+                document.querySelector('[data-view="transcripts"] .publish-state').textContent = count + ' awaiting review';
+              }
+              row.querySelector('.transcript-cell').textContent = updated.transcript;
               row.children[4].innerHTML = '<span class="tag good">Reviewed</span>';
             }
             // Records extracted from the old reading are not rewritten — see
@@ -814,7 +833,7 @@ function _script() {
             const affected = transcriptEditor.querySelector('[data-transcript-affected]');
             if (result.affected && result.affected.length) {
               affected.innerHTML = '<strong>' + result.affected.length + ' record(s) were built from the old reading</strong><span>' +
-                result.affected.map(function (f) { return f.short_code; }).join(', ') +
+                result.affected.map(function (f) { return escapeHtml(f.short_code); }).join(', ') +
                 ' — these were not changed. Check each against the corrected text.</span>';
               affected.hidden = false;
             } else {
@@ -824,10 +843,23 @@ function _script() {
         } catch (err) {
           showToast(err.message);
         } finally {
+          field.disabled = note.disabled = false;
           button.disabled = false;
         }
       }
 
+
+      function decrementTask(index) {
+        const tile = document.querySelector('[data-priority="'+index+'"] b');
+        if (!tile || !Number.isFinite(Number(tile.textContent))) return;
+        const n = Math.max(0, Number(tile.textContent) - 1);
+        tile.textContent = n;
+        const metric = index < 3 && document.querySelectorAll('.signup-ledger .metric strong')[index-1];
+        if (metric) metric.textContent = n;
+        const view = index === 1 ? 'signups' : index === 3 ? 'transcripts' : null;
+        const badge = view && document.querySelector('.nav-button[data-open-view="'+view+'"] .nav-count');
+        if (badge) { badge.textContent = n; badge.hidden = !n; }
+      }
 
       // ── sign-up decisions ──
       async function decideApplication(button) {
@@ -858,6 +890,7 @@ function _script() {
           const result = await post(path, payload);
           row.querySelector('[data-signup-status]').innerHTML = statusHtml(result);
           row.querySelectorAll('[data-signup-actions] button').forEach(b => b.remove());
+          decrementTask(button.hasAttribute('data-application-decision') ? 1 : 2);
           showToast(message);
         } catch (error) {
           row.querySelectorAll('button').forEach(b => b.disabled = false);
@@ -878,7 +911,10 @@ function _script() {
         const transcriptSave = event.target.closest('[data-transcript-save]');
         if (transcriptSave) saveTranscript(transcriptSave);
         const viewButton = event.target.closest('[data-open-view]');
-        if (viewButton) openView(viewButton.dataset.openView, viewButton.dataset.focus);
+        if (viewButton) {
+          openView(viewButton.dataset.openView, viewButton.dataset.focus);
+          if (viewButton.dataset.jump) document.getElementById(viewButton.dataset.jump)?.scrollIntoView();
+        }
         const toastButton = event.target.closest('[data-toast]');
         if (toastButton) showToast(toastButton.dataset.toast);
         const reviewButton = event.target.closest('[data-review-id]');
@@ -908,7 +944,8 @@ function _script() {
         const kind = button.dataset.queueFilter;
         document.querySelectorAll('.review-index [data-queue-kind]').forEach(row => row.hidden = kind !== 'all' && row.dataset.queueKind !== kind);
       }));
-      document.querySelector('[data-refresh]')?.addEventListener('click', () => location.reload());
+      document.querySelectorAll('[data-refresh]').forEach(button => button.addEventListener('click', () => location.reload()));
+      const openOwnerProposal = (${ownerPage.client.toString()})(post, showToast, openView);
 
       function bindSearch(input, rows) {
         input?.addEventListener('input', () => {
@@ -922,12 +959,21 @@ function _script() {
         const activeView = document.querySelector('.view.is-active');
         const query = event.currentTarget.value.trim().toLowerCase();
         const localSearch = activeView?.querySelector('[data-plant-search],[data-table-search]');
+        if (activeView?.dataset.view === 'approvals') {
+          const selected = activeView.querySelector('[data-owner-filter][aria-pressed=true]');
+          selected?.click();
+          return;
+        }
+        if (activeView?.dataset.view === 'signups') {
+          activeView.querySelectorAll('[data-signup-row]').forEach(row => row.hidden = query && !row.textContent.toLowerCase().includes(query));
+          return;
+        }
         if (localSearch) {
           localSearch.value = event.currentTarget.value;
           localSearch.dispatchEvent(new Event('input'));
           return;
         }
-        activeView?.querySelectorAll('.queue-row').forEach(row => row.hidden = query && !row.textContent.toLowerCase().includes(query));
+        activeView?.querySelectorAll('.queue-row,.owner-row,[data-transcript-row]').forEach(row => row.hidden = query && !row.textContent.toLowerCase().includes(query));
       });
 
       document.querySelector('[data-plant-form]')?.addEventListener('submit', event => {
@@ -935,7 +981,8 @@ function _script() {
         const data = new FormData(event.currentTarget);
         const preview = document.querySelector('[data-plant-preview]');
         preview.hidden = false;
-        preview.innerHTML = '<strong>Proposed mapping ready for review</strong><span>Original: no mapping · Proposed: '+escapeHtml(data.get('local_name'))+' → '+escapeHtml(data.get('botanical') || 'botanical identity unconfirmed')+'</span><span>Nothing has been written. A server-side revision endpoint and reviewer attribution are required to confirm.</span>';
+        preview.innerHTML = '<strong>Proposed mapping ready for review</strong><span>Suggestion · '+escapeHtml(data.get('local_name'))+' → '+escapeHtml(data.get('botanical') || 'botanical identity unconfirmed')+'</span><span>Nothing has been written yet.</span>' +
+          (document.querySelector('#owner-dialog') ? '<button type="button" class="button primary" data-submit-plant>Review and submit</button>' : '<span>Owner access and migration 031 are required to submit.</span>');
       });
       document.querySelector('[data-csv-input]')?.addEventListener('change', event => {
         const file = event.target.files[0];

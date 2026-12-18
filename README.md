@@ -661,7 +661,10 @@ Run the migrations in order in the Supabase SQL editor:
 018_specimens.sql                           ← practitioner-named plant photographs
 019_inbound_message_recovery.sql            ← inbound payloads + recovery of unfinished turns
 …
-028_landing_enquiry_decisions.sql           ← attributed sign-up decisions; narrower anon insert
+028_landing_enquiry_decisions.sql           ← attributed sign-up decisions, narrower anon insert
+029_vault_search.sql                        ← scoped Vault search
+030_agent_handover.sql                      ← optional assistant continuity
+031_owner_reviews.sql                       ← owner inbox and editorial decisions
 ```
 
 `npm run migrate:status` shows what is applied and what is not. Migration 017 is
@@ -725,6 +728,12 @@ attributes nothing. Passwords are scrypt-hashed into `ADMIN_ACCOUNTS`, so `.env`
 never holds a usable one. The old single `ADMIN_PASSWORD` still works but marks
 its actions `OP-LEGACY` and says so in the control room; remove it once every
 operator has an entry.
+
+### Owner Control Room
+
+Use `npm run preview:admin` for a fictional walkthrough on loopback. The private
+application runs at `/admin` on the backend. See [owner setup and approval
+boundaries](docs/OWNER_CONTROL_ROOM.md) before connecting the production database.
 
 ### Logging and alerting
 

@@ -1131,3 +1131,41 @@ test('Vault checkpoint follows the last message and account deletion', async () 
   await sql(`delete from practitioners where id='${owner}'`);
   assert.equal(await sql(`select count(*) from agent_messages where practitioner_id='${owner}'`), '0');
 });
+
+test('editorial decisions are single-use, private, stale-aware and never update the Vault', async () => {
+  const owner = crypto.randomUUID(), record = crypto.randomUUID();
+  await sql(`insert into practitioners(id,phone_number) values ('${owner}','+2348000009995');
+    insert into formulations(id,practitioner_id,notes,plants,confidence_score) values ('${record}','${owner}','fresh','[{"local_name":"Sample"}]',0.61);
+    set role service_role;
+    insert into corrections(practitioner_id,formulation_id,field,before_value,after_value,source,reviewer_ref)
+    select '${owner}','${record}','notes','"fresh"','"dry"',s,'OP-TEST'
+    from (values ('admin_review'),('practitioner_edit')) as records(s)`);
+  const query = "select id from owner_review_index where submitted_by='OP-TEST' and field='notes'";
+  const id = await sql('set role service_role; ' + query);
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  const decide = (id, verdict = 'approved') =>
+    `select public.decide_owner_review('${id}','${verdict}','Checked source','OP-TEST')`;
+  for (const role of ['anon', 'authenticated']) {
+    await assert.rejects(sql('set role ' + role + '; ' + query), /permission denied/i);
+    await assert.rejects(sql('set role ' + role + '; ' + decide(id)), /permission denied/i);
+  }
+  const run = command => sql('set role service_role; ' + command);
+  await assert.rejects(run("update owner_reviews set decision='returned'"), /permission denied/i);
+  const results = await Promise.all([run(decide(id)), run(decide(id))]);
+  assert.deepEqual(results.sort(), ['approved', 'conflict']);
+  assert.equal(await sql(`select notes from formulations where id='${record}'`), 'fresh');
+  await sql(`insert into corrections(practitioner_id,formulation_id,field,before_value,after_value,source,reviewer_ref)
+     values ('${owner}','${record}','notes','"fresh"','"dried"','admin_review','OP-TEST');
+     update formulations set notes='different' where id='${record}'`);
+  const stale = await run(query + ' and decision is null');
+  assert.equal(await run(decide(stale)), 'stale');
+  assert.equal(await run(decide(stale, 'returned')), 'returned');
+  await sql(`delete from practitioners where id='${owner}'`);
+  assert.equal(await run(query), '');
+  const add = `insert into owner_reviews(plant,submitted_by) values
+    ('{"local_name":"Sample","source":"fictional"}','OP-TEST') returning id`;
+  const plant = await run(add);
+  await assert.rejects(run(add), /duplicate key/);
+  assert.equal(await run(decide(plant)), 'incomplete');
+  assert.equal(await run(decide(plant, 'returned')), 'returned');
+});

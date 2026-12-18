@@ -862,13 +862,18 @@ async function recordCorrection({ practitioner_id, formulation_id, media_id, fie
 // Unlike recordCorrection this throws: a reviewer pressing a button must be told
 // their work was not saved, where a background training-signal write should never
 // interrupt a practitioner mid-conversation.
-async function recordAdminReview({ short_code, field, after, reviewer_ref, note = null }) {
+async function recordAdminReview({ short_code, field, after, reviewer_ref, note = null, expected_before }) {
   const { data: formulation, error } = await getClient()
     .from('formulations')
     .select('id, practitioner_id, short_code, model, ' + field)
+    .eq('status', 'active')
     .eq('short_code', short_code)
     .single();
   if (error) throw new Error(`No formulation ${short_code}: ${error.message}`);
+
+  if (expected_before !== undefined && !require('node:util').isDeepStrictEqual(expected_before, formulation[field] ?? null)) {
+    throw Object.assign(new Error('The field has changed.'), { code: 'FIELD_CHANGED' });
+  }
 
   const llm = require('./llm');
   const { error: insertError } = await getClient().from('corrections').insert({
