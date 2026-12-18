@@ -509,12 +509,8 @@ summary:focus-visible{
 .band .email-route a{color:var(--chartreuse)}
 .contact .note{max-width:49ch;overflow-wrap:anywhere}
 
-.nav-links .room-link{display:inline-flex;align-items:center;gap:.4rem;white-space:nowrap}
-.foot-base .owner-entry{color:var(--mineral);margin-left:auto;text-decoration:none}
-.foot-base .owner-entry:hover{text-decoration:underline}
 @media(min-width:860px) and (max-width:1120px){
   .bar .nav-links{gap:clamp(.75rem,1.5vw,1rem);margin-right:0}
   .bar .nav-links a{font-size:.875rem}
   .bar .bar-cta{padding-inline:.85rem}
 }
-@media(max-width:599px){.foot-base .owner-entry{margin-left:0}}

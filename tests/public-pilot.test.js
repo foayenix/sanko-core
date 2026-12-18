@@ -10,14 +10,14 @@ test('pilot pages link to existing local routes and keep structured data valid',
   const { rewrites } = JSON.parse(read('vercel.json'));
   const owner = rewrites.find(rule => rule.source === '/control-room');
   assert.equal(owner?.destination, '/api/control');
-  assert.match(read('landing-v2/index.html'), /href="\/control-room"/);
-  assert.match(read('atlas/index.html'), /href="\/control-room"/);
+  assert.ok(existsSync(path.join(root, owner.destination + '.js')));
   for (const route of ['landing-v2', 'practitioners', 'about', 'partners', 'research',
     'programmes', 'atlas', 'journal', 'handbook']) {
     const html = read(route + '/index.html');
+    assert.doesNotMatch(html, /href\s*=\s*["'][^"']*\/(?:control-room|admin|api\/control)(?:[/?#'"])/i,
+      route + ' must not advertise owner access');
     for (const [, href] of html.matchAll(/href="(\/[^"#]*)/g)) {
-      const target = href === owner.source ? owner.destination + '.js'
-        : href.endsWith('/') && href !== '/' ? href + 'index.html' : href;
+      const target = href.endsWith('/') && href !== '/' ? href + 'index.html' : href;
       assert.ok(existsSync(path.join(root, target)), route + ' links to ' + href);
     }
     for (const [, schema] of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
