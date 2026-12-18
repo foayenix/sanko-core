@@ -36,3 +36,20 @@ test('handbook file processing is isolated from network and account storage', ()
   assert.doesNotMatch(html, /\.innerHTML|localStorage|sessionStorage|<script src|fetch\(/);
   assert.match(html, /article:not\(\.selected\)/);
 });
+
+test('the landing page keeps the magazine, demo and preview routes accessible', () => {
+  const html = read('landing-v2/index.html');
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(ids.length, new Set(ids).size);
+  for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) {
+    assert.ok(ids.includes(id), 'missing local target #' + id);
+  }
+  for (const [, src] of html.matchAll(/\bsrc="(\/[^"]+)"/g)) {
+    assert.ok(existsSync(path.join(root, src)), 'missing landing asset ' + src);
+  }
+  assert.match(html, /href="\/Meet-Sanko\.pdf"/);
+  assert.match(html, /href="\/plants\/efirin\/"/);
+  assert.match(html, /Fictional previews/);
+  assert.match(html, /id="demo-state" role="status"/);
+  assert.match(html, /class="demo-controls" hidden/);
+});

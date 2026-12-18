@@ -30,9 +30,9 @@
   --font-display:"Archivo","Helvetica Neue",Arial,sans-serif;
   --font-data:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
 
-  --max:clamp(1200px, 78vw, 1460px);
+  --max:clamp(1240px, 86vw, 1480px);
   --pad-x:clamp(1.25rem,5vw,3.5rem);
-  --section-y:clamp(4rem,10vw,8.5rem);
+  --section-y:clamp(3.5rem,7vw,6.5rem);
 
   --t-display:clamp(2.375rem,8.4vw,5.5rem);
   --t-h2:clamp(1.8125rem,5.4vw,3.625rem);
@@ -191,46 +191,84 @@ summary:focus-visible{
   border-bottom:1px solid rgba(52,52,107,.55);
 }
 .menu-panel a:last-child{ border-bottom:0 }
-.menu-panel .btn{ margin-top:1rem }
+.menu-panel .btn{ margin-top:1rem; color:var(--indigo-deep); text-align:center }
 
-/* ---------- hero ---------- */
+/* ---------- Cover and editorial sections ---------- */
 
-.hero{ background:var(--indigo-field); color:var(--mineral); padding-block:clamp(2.75rem,8vw,5.5rem) clamp(3.5rem,9vw,6.5rem); }
-
-.hero-grid{ display:grid; gap:clamp(2.5rem,6vw,4rem); }
-
+@font-face{
+  font-family:Lora; src:url("/fonts/lora-latin-400-italic.woff2") format("woff2");
+  font-style:italic; font-weight:400; font-display:swap;
+}
+.hero{ background:var(--indigo-field); color:var(--mineral) }
+.hero-grid,.split{ display:grid; align-items:center; gap:clamp(2rem,5vw,5rem) }
+.hero-copy{ padding-top:clamp(2.5rem,6vw,5rem) }
+.hero .signal::before{
+  content:""; display:inline-block; width:1.75rem; height:1px;
+  background:currentColor; margin-right:.8rem; vertical-align:middle;
+}
 .hero-claim{
-  font-size:var(--t-display);
-  font-weight:820;
-  line-height:.96;
-  letter-spacing:-.038em;
-  max-width:13ch;
-  text-wrap:balance;
+  font-size:clamp(2.75rem,13.6vw,5.5rem); line-height:.98;
+  font-weight:800; letter-spacing:-.065em;
 }
+.hero-claim em,.h2 em,.species i{
+  font:italic 400 1em/1.08 Lora,Georgia,serif; letter-spacing:-.05em;
+}
+.hero-claim em{ display:block; color:var(--chartreuse) }
 .hero-note{
-  font-size:var(--t-lead); font-weight:430; line-height:1.45;
-  color:var(--mineral-muted); max-width:46ch; margin-top:1.25rem;
+  margin-top:1.5rem; color:var(--mineral); font-size:clamp(1.125rem,1.6vw,1.375rem);
+  line-height:1.46; max-width:40ch; text-wrap:pretty;
 }
-.hero-body{
-  font-size:var(--t-body); font-weight:430; line-height:1.55;
-  color:var(--mineral-muted); max-width:52ch; margin-top:1.15rem;
+.hero-actions{ display:flex; gap:.75rem; flex-wrap:wrap; margin-top:1.875rem }
+.hero-actions .btn{ gap:1.25rem }
+.hero-actions .btn-line-dark{ border-color:#8b89a4 }
+.issue-link{
+  display:inline-flex; flex-wrap:wrap; align-items:center; gap:.625rem; margin-top:1.625rem;
+  font-size:.98rem; font-weight:580; color:inherit; text-decoration:none;
 }
-
-.hero-actions{ display:flex; flex-wrap:wrap; gap:.75rem; margin-top:2rem; }
-.hero-actions .btn{ flex:1 1 13rem }
+.issue-link:hover{ text-decoration:underline; text-underline-offset:.25rem }
+.issue-link .data{ color:var(--mineral-muted); font-size:.72rem }
+.cover img{ width:100%; display:block; height:auto; aspect-ratio:1.33; object-fit:cover; object-position:50% 48% }
+.cover{ margin-inline:calc(-1 * var(--pad-x)) }
+.demo-intro{ margin-top:1rem; max-width:46ch; color:var(--ink-muted) }
+#example{ scroll-margin-top:10vh; color:var(--mineral); background:var(--indigo-field); padding:clamp(1.25rem,3vw,2.5rem) }
+#demo-state{ margin-block:1.5rem .875rem; font-weight:580; color:var(--chartreuse) }
+.demo-controls:not([hidden]){ display:flex; align-items:center; flex-wrap:wrap; gap:.75rem 1rem }
+#restart{ background:none; color:inherit; border:none; cursor:pointer; text-decoration:underline; font:inherit }
+.band .h2 em{ color:var(--chartreuse) }
+.species{ border-block-start:1px solid #615e8b; padding-block:1.4rem }
+.species .data{ color:var(--mineral-muted); text-transform:uppercase; margin-bottom:.5rem }
+.species i{ font-size:clamp(1.625rem,3vw,2.75rem) }
+.pilot-photo{ width:100%; height:auto; display:block }
+.previews{ margin-top:clamp(2.5rem,5vw,4.5rem) }
+.previews details{ border-top:1px solid var(--rule-light) }
+.previews details:last-child{ border-bottom:1px solid var(--rule-light) }
+.previews summary{ font-weight:680; cursor:pointer; padding-block:1rem }
+.previews details[open]{ padding-bottom:1.5rem }
+@media (max-width:440px){
+  .hero-actions .btn{ flex:1 1 auto; padding-inline:.75rem; font-size:.94rem; gap:.5rem }
+  .hero .signal{ font-size:.74rem }
+  .hero .signal::before{ width:1rem; margin-right:.5rem }
+  .fields div{ grid-template-columns:6rem 1fr }
+  .record-head{ font-size:.68rem }
+}
+@media (min-width:860px){
+  .hero-grid,.split{ grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .hero-copy{ padding-block:clamp(3.75rem,6.4vw,7rem) }
+  .hero-claim{ font-size:clamp(3.875rem,7.1vw,6.75rem) }
+  .cover{ margin:0; align-self:stretch; position:relative }
+  .cover img{ position:absolute; inset:0; height:100%; object-position:center 61% }
+}
+@media (min-width:860px) and (max-width:1030px){
+  .hero-actions .btn{ padding-inline:.75rem; gap:.4rem }
+  .bar .nav-links{ gap:1rem; margin-right:0 }
+}
 
 /* ---------- product screens ---------- */
 
-/* Phone captures are rendered at 2x from real flows on fictional records; the
-   caption under each says so. The hero phone is capped in height so the
-   actions stay above the fold. */
 .shot{ margin:0 }
 .shot img{ display:block; width:100%; height:auto }
 .shot--phone img{ max-width:20rem; margin-inline:auto }
-.hero .shot--phone img{ max-width:18.5rem; max-height:32rem; object-fit:contain; object-position:top }
 .shot--phone figcaption{ text-align:center; margin-inline:auto }
-.shot--photo{ margin-block:clamp(2rem,5vw,3rem) 0 }
-.shot--photo img{ border:1px solid var(--rule-light) }
 .shot figcaption{ max-width:60ch }
 .section:not(.band) .shot .disclaimer,
 .shot-pair + .disclaimer{ color:var(--ink-muted) }
@@ -285,7 +323,7 @@ summary:focus-visible{
 
 /* ---------- the knowledge thread ---------- */
 
-/* One utterance becomes five resolved facts, so the thread runs the length of
+/* One utterance becomes a set of fields, so the thread runs the length of
    that transformation and puts a knot on each fact it produced. It is built
    from the rows rather than drawn over them: a value that wraps takes its own
    knot with it, and the spine stops on the last knot at any width.
@@ -316,39 +354,6 @@ summary:focus-visible{
 .record-foot b{ color:var(--mineral); font-weight:600 }
 
 .disclaimer{ margin-top:.875rem; color:var(--mineral-muted); }
-
-/* The day-one record, in Evidence. */
-.evidence-record{ margin:clamp(2.5rem,6vw,3.5rem) 0 0 }
-
-
-/* ---------- sequence: how it works ---------- */
-
-.seq{ margin-top:clamp(2.5rem,6vw,4rem); }
-
-.seq-list{
-  display:grid; gap:0;
-  border-left:1px solid var(--rule-light);
-  padding-left:1.5rem;
-}
-.seq-list li{ position:relative; padding-block:1.5rem; border-bottom:1px solid var(--rule-hair) }
-.seq-list li:first-child{ padding-top:0 }
-.seq-list li:last-child{ border-bottom:0; padding-bottom:0 }
-.seq-list li::before{
-  content:""; position:absolute; left:-1.71875rem; top:1.6875rem;
-  width:.4375rem; height:.4375rem; background:var(--chartreuse);
-}
-.seq-list li:first-child::before{ top:.1875rem }
-.seq-list p{ margin-top:.5rem; color:var(--ink-muted); max-width:44ch }
-
-/* ---------- audiences ---------- */
-
-.rows{ margin-top:clamp(2.5rem,6vw,3.5rem); border-top:1px solid var(--rule-light); }
-.rows li{
-  display:grid; gap:.375rem;
-  padding-block:1.5rem;
-  border-bottom:1px solid var(--rule-hair);
-}
-.rows p{ color:var(--ink-muted); max-width:52ch }
 
 /* ---------- governance band ---------- */
 
@@ -423,7 +428,7 @@ summary:focus-visible{
 .foot-grid{ display:grid; gap:2.5rem }
 .foot .lockup-art{ height:1.75rem }
 .foot p{ color:var(--mineral-muted); max-width:34ch; margin-top:1rem }
-.foot-nav{ display:grid; gap:.125rem }
+.foot-nav{ display:grid; align-content:start; gap:.125rem }
 .foot-nav a{
   color:var(--mineral); text-decoration:none; font-weight:600; font-size:.9375rem;
   padding-block:.6875rem;
@@ -441,58 +446,12 @@ summary:focus-visible{
   position:fixed; left:0; right:0; bottom:0; z-index:50;
   background:var(--indigo-deep); border-top:1px solid var(--indigo-line);
   padding:.625rem var(--pad-x) calc(.625rem + env(safe-area-inset-bottom));
-  transform:translateY(110%);
-  transition:transform .22s ease;
+
 }
-.dock.is-up{ transform:translateY(0) }
-@media (prefers-reduced-motion:reduce){ .dock{ transition:none } }
-
-/* ---------- one orchestrated hero moment ---------- */
-
-@media (prefers-reduced-motion:no-preference){
-  /* Two-stage, so a card is never left blank by a script that didn't run:
-     .is-armed hides (added by app.js only once an observer exists),
-     .is-running plays (added when the card reaches the viewport). */
-  .js .record-anim.is-armed .fields dt,
-  .js .record-anim.is-armed .fields dd,
-  .js .record-anim.is-armed .threaded div::after,
-  .js .record-anim.is-armed .record-foot{ opacity:0 }
-  .js .record-anim.is-armed .threaded div::before{ transform:scaleY(0) }
-
-  /* The thread draws down the record and each fact lands as it passes. One
-     delay per row drives that row's segment, its knot and its text together,
-     so the whole card assembles as a single run rather than five entrances. */
-  .js .record-anim .fields div{ --at:calc(.28s + var(--n,0) * .13s) }
-  .js .record-anim .fields div:nth-child(2){ --n:1 }
-  .js .record-anim .fields div:nth-child(3){ --n:2 }
-  .js .record-anim .fields div:nth-child(4){ --n:3 }
-  .js .record-anim .fields div:nth-child(5){ --n:4 }
-
-  .js .record-anim.is-running .threaded div::before{ animation:grow .14s linear var(--at) forwards }
-  .js .record-anim.is-running .threaded div::after{ animation:fade .18s ease calc(var(--at) + .11s) forwards }
-  .js .record-anim.is-running .fields dt,
-  .js .record-anim.is-running .fields dd{
-    animation:settle .4s cubic-bezier(.22,1,.36,1) calc(var(--at) + .04s) forwards;
-  }
-  .js .record-anim.is-running .record-foot{ animation:fade .4s ease 1.3s forwards }
-}
-/* A card that was armed but never scrolled into view would otherwise print blank. */
-@media print{
-  .record-anim .threaded div::before{ transform:none !important }
-  .record-anim .threaded div::after,
-  .record-anim .fields dt,
-  .record-anim .fields dd,
-  .record-anim .record-foot{ opacity:1 !important }
-}
-
-@keyframes grow{ to{ transform:scaleY(1) } }
-@keyframes fade{ to{ opacity:1 } }
-@keyframes settle{ from{ opacity:0; transform:translateY(.375rem) } to{ opacity:1; transform:none } }
-
 /* ================= 600px+ ================= */
 @media (min-width:600px){
   :root{ --t-body:1.09375rem; --t-data:.8125rem }
-  .hero-actions .btn{ flex:0 0 auto }
+
   .foot-grid{ grid-template-columns:1.4fr 1fr 1fr }
   .fields div{ grid-template-columns:10rem 1fr }
 }
@@ -515,28 +474,8 @@ summary:focus-visible{
   .dock{ display:none }
   .foot{ padding-bottom:clamp(3rem,7vw,4.5rem) }
 
-  /* From here the hero is two-column: the claim and actions beside a phone
-     showing the agent at work. The display token caps lower than its global
-     5.5rem so the actions stay above the fold. */
-  :root{ --t-display:clamp(2.375rem,8.4vw,4.5rem) }
-  .hero{ padding-block:3.5rem 4.5rem }
-  .hero-grid{ grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr); align-items:center; gap:clamp(3rem,5vw,4.5rem) }
   .shot-pair{ grid-template-columns:repeat(2,minmax(0,1fr)) }
   .shot-pair--doc{ grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); align-items:center }
-
-  .seq-list{
-    grid-template-columns:repeat(4,minmax(0,1fr));
-    gap:clamp(1.25rem,2.6vw,2.25rem);
-    border-left:0; padding-left:0;
-    border-top:1px solid var(--rule-light); padding-top:1.75rem;
-  }
-  .seq-list li{ padding-block:0; border-bottom:0 }
-  .seq-list li::before,
-  .seq-list li:first-child::before{ left:0; top:-2rem }
-  .seq-list li:first-child{ padding-top:0 }
-  .seq-list p{ max-width:none }
-
-  .rows li{ grid-template-columns:minmax(0,15rem) minmax(0,1fr); gap:clamp(1.5rem,3vw,3rem); align-items:start; padding-block:1.75rem }
 
   .pledges{ grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(1.5rem,3vw,2.5rem) }
   /* Subgrid so a heading that wraps to two lines does not push its own
@@ -556,14 +495,14 @@ summary:focus-visible{
 
 /* ================= 1100px+ ================= */
 @media (min-width:1100px){
-  .hero-claim{ letter-spacing:-.042em }
+
   .h2{ max-width:19ch }
 }
 
 .form[hidden]{display:none}
 .signal{margin:0 0 1.15rem;font:600 .84rem/1.5 var(--font-data);letter-spacing:.09em;text-transform:uppercase;color:var(--copper-ink)}
-.hero .signal{color:var(--chartreuse)}
-.route{display:flex;gap:1rem 2rem;flex-wrap:wrap;margin:2rem 0 3.5rem;font-weight:700}
+.hero .signal,.band .signal{color:var(--chartreuse)}
+.route{display:flex;gap:1rem 2rem;flex-wrap:wrap;margin:1.75rem 0 0;font-weight:700}
 .contact{min-width:0;align-self:center}
 .email-route{margin:1.7rem 0 .65rem;font-size:1.15rem;font-weight:720}
 .contact a,.route a,.band a{color:inherit;text-decoration:underline;text-underline-offset:.22em}
