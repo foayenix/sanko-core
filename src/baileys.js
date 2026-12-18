@@ -1,4 +1,5 @@
 require('dotenv').config({ quiet: true });
+require('./services/modelLab').configure();
 const { startBaileys } = require('./services/baileys');
 
 startBaileys().catch(error => {

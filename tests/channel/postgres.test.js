@@ -1116,3 +1116,18 @@ test('Vault RPC returns owner-scoped, literal, accent-insensitive summaries', as
     await assert.rejects(sql(`set role ${role}; select * from ${rpcCall('leaf')}`), /permission denied/i);
   }
 });
+
+test('Vault checkpoint follows the last message and account deletion', async () => {
+  const owner = crypto.randomUUID();
+  await sql(`insert into practitioners (id,phone_number) values ('${owner}', '+2348000009993');
+    insert into agent_messages(practitioner_id, role, content, handover) values
+      ('${owner}', 'user', '[]', null),
+      ('${owner}', 'assistant', '[]', '{"version":1,"record":"FM-00001","operation":"get_formulation","question":"review"}');`);
+  const latest = `select coalesce(handover->>'record', 'clear') from agent_messages
+    where practitioner_id='${owner}' order by seq desc limit 1`;
+  assert.equal(await sql(latest), 'FM-00001');
+  await sql(`insert into agent_messages(practitioner_id, role, content) values ('${owner}', 'assistant', '[]')`);
+  assert.equal(await sql(latest), 'clear');
+  await sql(`delete from practitioners where id='${owner}'`);
+  assert.equal(await sql(`select count(*) from agent_messages where practitioner_id='${owner}'`), '0');
+});

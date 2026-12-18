@@ -12,6 +12,7 @@
 // two against each other on the same cases.
 
 const axios = require('axios');
+const policy = require('./localPolicy');
 const Anthropic = require('@anthropic-ai/sdk');
 
 // Blank .env values are empty strings, not undefined — `??` would keep them.
@@ -56,6 +57,7 @@ const OLLAMA_KEEP_ALIVE = (raw => {
 
 let _anthropic;
 function anthropicClient() {
+  if (policy.strict()) throw new Error('Hosted inference disabled');
   if (!_anthropic) _anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
   return _anthropic;
 }
@@ -238,7 +240,7 @@ async function ollamaSupportsVision(model) {
 
   let supported = false;
   try {
-    const { data } = await axios.post(`${OLLAMA_BASE_URL}/api/show`, { model }, { timeout: 10000 });
+    const { data } = await axios.post(`${OLLAMA_BASE_URL}/api/show`, { model }, { timeout: 10000, ...policy.inference(OLLAMA_BASE_URL, model) });
     const capabilities = Array.isArray(data?.capabilities) ? data.capabilities : [];
     supported = capabilities.includes('vision');
     log.info('llm.vision_capability', { provider: 'ollama', model, supported, capabilities });
@@ -257,7 +259,10 @@ function ollamaClient() {
     messages: {
       async create({ max_tokens, system, tools, messages, model }) {
         const target = model ?? OLLAMA_MODEL;
-        const allowImages = await ollamaSupportsVision(target);
+        const options = policy.inference(OLLAMA_BASE_URL, target);
+        const allowImages = policy.strict()
+          ? (await policy.inspectModel(OLLAMA_BASE_URL, target)).includes('vision')
+          : await ollamaSupportsVision(target);
         let data;
         try {
           ({ data } = await axios.post(
@@ -274,7 +279,7 @@ function ollamaClient() {
                 temperature: OLLAMA_TEMPERATURE,
               },
             },
-            { timeout: OLLAMA_TIMEOUT_MS }
+            { timeout: OLLAMA_TIMEOUT_MS, ...options }
           ));
         } catch (err) {
           const detail = err.response?.data?.error ?? err.message;

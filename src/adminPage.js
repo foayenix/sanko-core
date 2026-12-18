@@ -457,6 +457,7 @@ function _qualityView({ unknownCount, counts, corrections, quality, evaluation, 
         </ol>
       </div>
     </div>
+    ${_modelLab(runtime.lab)}
     ${_modelQualityPanel(quality)}
   </section>`;
 }
@@ -468,6 +469,25 @@ function _gateStep(state, title, detail) {
   const icon = state === 'pass' ? 'check' : state === 'fail' ? 'warning' : state === 'locked' ? 'lock' : 'minus';
   const cls = state === 'pass' ? '' : state === 'fail' ? ' class="pending"' : ` class="${state}"`;
   return `<li${cls}><span>${_icon(icon)}</span><div><strong>${_esc(title)}</strong><p>${_esc(detail)}</p></div></li>`;
+}
+
+function _modelLab(lab) {
+  if (!lab) return '';
+  return `<div class="registry-panel quality-record">
+    <div class="section-line"><h2>Model Lab</h2><span>Read only · change models on the server</span></div>
+    <dl class="definition-list">
+      <div><dt>Local processing checks</dt><dd>${lab.localOnly ? 'On · WhatsApp still uses the network' : 'Off'}</dd></div>
+      <div><dt>Vault handovers</dt><dd>${lab.handover ? 'On · up to 30 days' : 'Off'}</dd></div>
+      <div><dt>Next start</dt><dd>${_esc(lab.next || 'Environment settings')}</dd></div>
+      <div><dt>Rollback target</dt><dd>${_esc(lab.previous || 'None')}</dd></div>
+      <div><dt>Speech routes</dt><dd>${_esc(lab.routes.join(' · ') || 'Whisper for all languages')}</dd></div>
+    </dl>
+    ${lab.speech.length ? `<div class="section-line"><h3>Speech comparison</h3><span>${_esc(_date(lab.measuredAt))}</span></div>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Model</th><th>Language</th><th>Clips</th><th>Word error rate</th><th>Missed terms</th><th>Clips with number errors</th><th>Mean time</th></tr></thead>
+      <tbody>${lab.speech.map(r => `<tr><td><strong>${_esc(r.model)}</strong></td><td>${_esc(r.language)}</td><td>${_esc(r.clips)}</td><td>${(r.wer * 100).toFixed(1)}%</td><td>${_esc(r.missed)} / ${_esc(r.terms)}</td><td>${_esc(r.numberMismatches)}</td><td>${_esc(r.meanMs)} ms</td></tr>`).join('')}</tbody></table></div>
+      <p>Lower is better. Check spellings and quantities with a speaker before changing a route.</p>`
+    : '<p>No speech comparison yet. Run npm run speech:compare on the server with approved clips.</p>'}
+  </div>`;
 }
 
 function _modelQualityPanel(quality) {

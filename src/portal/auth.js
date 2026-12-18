@@ -25,6 +25,7 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 function createAuth({ store, openSession, cookieName }) {
   async function login(email, password) {
     const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
+      ...require('../services/localPolicy').supabaseOptions(),
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data, error } = await client.auth.signInWithPassword({ email, password });

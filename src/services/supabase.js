@@ -7,7 +7,8 @@ function getClient() {
   if (!_client) {
     _client = createClient(
       process.env.SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_ROLE_KEY
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+      require('./localPolicy').supabaseOptions()
     );
   }
   return _client;
@@ -1206,14 +1207,33 @@ function summariseModelQuality(saves, corrections, { sinceDays = 30 } = {}) {
 
 // ─── agent conversation memory (004) ──────────────────────────────────────────
 
-async function appendAgentMessages(practitioner_id, messages) {
+// Query the latest row, even when its checkpoint is null. Skipping nulls
+// would resurrect an old task after the practitioner had changed subjects.
+async function loadHandover(practitioner_id) {
+  const { data, error } = await getClient().from('agent_messages')
+    .select('practitioner_id, created_at, handover')
+    .eq('practitioner_id', practitioner_id)
+    .order('seq', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new Error('HANDOVER_UNAVAILABLE');
+  return data;
+}
+
+async function appendAgentMessages(practitioner_id, messages, handover = null) {
   if (!messages.length) return;
   const rows = messages.map(m => ({
     practitioner_id,
     role: m.role,
     content: typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content,
   }));
-  const { error } = await getClient().from('agent_messages').insert(rows);
+  if (handover) rows.at(-1).handover = handover;
+  let { error } = await getClient().from('agent_messages').insert(rows);
+  // Missing column is an explicit rejection before insertion. Never retry an
+  // ambiguous network failure, which could duplicate a turn.
+  if (handover && ['PGRST204', '42703'].includes(error?.code)) {
+    log.warn('db.handover_migration_missing', { migration: '030' });
+    delete rows.at(-1).handover;
+    ({ error } = await getClient().from('agent_messages').insert(rows));
+  }
   if (error) log.error('db.append_agent_messages_failed', { practitioner_id, error: error.message });
 }
 
@@ -1720,6 +1740,7 @@ module.exports = {
   modelQualityStats,
   summariseModelQuality,
   appendAgentMessages,
+  loadHandover,
   loadAgentMessages,
   clearAgentMessages,
   writeAuditEvent,

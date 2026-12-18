@@ -272,9 +272,11 @@ function latestEvalResult() {
 function _runtimeStatus() {
   return {
     llmProvider: process.env.LLM_PROVIDER || 'ollama',
-    llmModel: process.env.OLLAMA_MODEL || process.env.AGENT_MODEL || 'Not configured',
+    llmModel: require('./services/llm').modelName(),
     whisperBackend: process.env.WHISPER_BACKEND || 'cli',
-    whisperModel: process.env.WHISPER_CLI_MODEL || process.env.WHISPER_MODEL || 'Not configured',
+    whisperModel: process.env.WHISPER_BACKEND?.trim().toLowerCase() === 'http'
+      ? process.env.WHISPER_MODEL || 'whisper-1' : process.env.WHISPER_CLI_MODEL || 'medium',
+    lab: require('./services/modelLab').status(),
     // Reading the prompt hash here means the room reports the prompt this
     // process actually loaded, not one inferred from the file on disk later.
     promptVersion: promptVersion(),

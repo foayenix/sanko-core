@@ -375,10 +375,14 @@ function installFakeDb() {
     },
 
     // ── agent memory ──
-    async appendAgentMessages(practitioner_id, messages) {
+    async loadHandover(practitioner_id) {
+      return store.agentMessages.findLast(m => m.practitioner_id === practitioner_id) ?? null;
+    },
+    async appendAgentMessages(practitioner_id, messages, handover = null) {
       for (const m of messages) {
         store.agentMessages.push({
           practitioner_id,
+          handover: m === messages.at(-1) ? handover : null,
           role: m.role,
           content: typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content,
           created_at: now(),

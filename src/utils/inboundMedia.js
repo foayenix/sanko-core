@@ -50,7 +50,8 @@ async function audioBlocks(buffer, mimeType, practitioner) {
   const stated = practitioner.preferred_language || null;
   const forced = LANGUAGE_MODE === 'prefer' ? stated : null;
 
-  const { text, language: detected, confidence } = await whisper.transcribe(buffer, mimeType, {
+  const { text, language: detected, confidence, model, provider } = await whisper.transcribe(buffer, mimeType, {
+    preferredLanguage: stated,
     language: forced ?? undefined,
     practitioner_id: practitioner.id,
   });
@@ -58,7 +59,10 @@ async function audioBlocks(buffer, mimeType, practitioner) {
   // Archive before the agent sees the derivative. A formulation cannot claim
   // provenance unless its primary source has actually landed durably.
   const storage_path = await db.uploadVoiceNote(practitioner.id, buffer, mimeType);
-  const media = await db.saveMedia({ practitioner_id: practitioner.id, kind: 'voice', storage_path, transcript: text });
+  const media = await db.saveMedia({
+    practitioner_id: practitioner.id, kind: 'voice', storage_path, transcript: text,
+    transcript_model: model, transcript_provider: provider, transcript_confidence: confidence,
+  });
   await db.setPendingSourceMedia(practitioner.id, media.id);
   practitioner.pending_source_media_id = media.id;
   practitioner.pending_source_media_at = new Date().toISOString();
@@ -66,7 +70,7 @@ async function audioBlocks(buffer, mimeType, practitioner) {
   if (!text) {
     return {
       blocks: [{ type: 'text', text: '[voice note received but nothing could be transcribed — ask them to record it again]' }],
-      transcript: '',
+      transcript: '', model, provider,
       confidence,
       language: detected,
       mismatch: false,
@@ -79,10 +83,12 @@ async function audioBlocks(buffer, mimeType, practitioner) {
   // ordinary, and rewriting their profile from a single voice note — on a
   // detection that is itself shaky for these languages — would be worse than
   // telling the agent what we saw and letting it ask.
-  const mismatch = Boolean(!forced && stated && detected && detected !== stated);
+  const mismatch = Boolean((!forced || provider === 'local-asr') && stated && detected && detected !== stated);
 
   const notes = [];
-  if (confidence < LOW_TRANSCRIPT_CONFIDENCE) {
+  if (confidence == null) {
+    notes.push('unscored machine transcript — confirm plant names, quantities and units with the practitioner');
+  } else if (confidence < LOW_TRANSCRIPT_CONFIDENCE) {
     notes.push(`transcription confidence only ${Math.round(confidence * 100)}% — treat as unreliable and confirm anything important`);
   }
   if (mismatch) {
@@ -91,7 +97,7 @@ async function audioBlocks(buffer, mimeType, practitioner) {
 
   const flag = notes.length ? `[voice note, ${notes.join('; ')}]` : '[voice note transcript]';
 
-  return { blocks: [{ type: 'text', text: `${flag}\n${text}` }], transcript: text, confidence, language: detected, mismatch, mediaId: media.id };
+  return { blocks: [{ type: 'text', text: `${flag}\n${text}` }], transcript: text, model, provider, confidence, language: detected, mismatch, mediaId: media.id };
 }
 
 // Below this share of readable words the page reading is probably wrong more

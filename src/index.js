@@ -1,4 +1,5 @@
 require('dotenv').config({ quiet: true });
+require('./services/modelLab').configure();
 const express = require('express');
 const log = require('./utils/log');
 const { handleWebhook, verifyWebhook, recoverInboundMessages } = require('./router');
@@ -56,7 +57,8 @@ function sweepInbound() {
 }
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
+const host = require('./services/localPolicy').strict() ? '127.0.0.1' : undefined;
+app.listen(PORT, host, () => {
 	log.info('server.listening', { port: PORT, env: process.env.NODE_ENV || 'development', alerting: log.alertingConfigured() });
 	db.deleteExpiredPatientInvites().catch(err => log.warn('patient.invite_cleanup_failed', { error: err.message }));
 	db.pruneProcessedMessages().catch(err => log.warn('dedup.prune_failed', { error: err.message }));

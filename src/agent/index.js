@@ -10,6 +10,8 @@
 // before a slow database write instead of silence.
 
 const log = require('../utils/log');
+const handover = require('./handover');
+const { envBool } = require('../utils/env');
 const { selectTools, executeTool } = require('./tools');
 const { loadTemplate } = require('./prompt');
 const registration = require('./registration');
@@ -119,6 +121,15 @@ async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMes
   const tools = selectTools();
 
   const history = sanitizeHistory(await db.loadAgentMessages(practitioner.id));
+  const enabled = envBool('SANKO_HANDOVER') && registration.state(practitioner).complete;
+  let resume = '';
+  if (enabled && !history.length) {
+    try {
+      resume = handover.describe(await db.loadHandover(practitioner.id), practitioner.id);
+    } catch {
+      log.warn('agent.handover_unavailable', {});
+    }
+  }
   const messages = [...history, { role: 'user', content: userContent }];
 
   // Only the turns produced now get persisted; history is already stored.
@@ -135,7 +146,7 @@ async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMes
       max_tokens: MAX_TOKENS,
       // cache_control on the last system block caches the system prompt across
       // turns on the hosted provider; Ollama ignores it, which costs nothing.
-      system: [{ type: 'text', text: buildSystemPrompt(practitioner), cache_control: { type: 'ephemeral' } }],
+      system: [{ type: 'text', text: [buildSystemPrompt(practitioner), resume].filter(Boolean).join('\n'), cache_control: { type: 'ephemeral' } }],
       tools,
       messages,
     });
@@ -248,7 +259,10 @@ async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMes
 
   // The account row (and its message FK target) no longer exists after a
   // successful self-service deletion.
-  if (!accountDeleted) await db.appendAgentMessages(practitioner.id, fresh);
+  if (!accountDeleted) {
+    const hint = enabled ? handover.checkpoint(toolCalls, replies, stopped) : null;
+    await db.appendAgentMessages(practitioner.id, fresh, hint);
+  }
 
   return { replies, toolCalls, stopped };
 }

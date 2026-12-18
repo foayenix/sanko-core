@@ -160,11 +160,11 @@ router.post('/message', simulatorAuth, express.json({ limit: '25mb' }), async (r
       const mimeType = String(attachment.mime_type || '');
 
       if (attachment.kind === 'voice') {
-        const { blocks: audio, transcript, confidence, language, mismatch, mediaId } = await inboundMedia.audioBlocks(buffer, mimeType, practitioner);
+        const { blocks: audio, transcript, model, provider, confidence, language, mismatch, mediaId } = await inboundMedia.audioBlocks(buffer, mimeType, practitioner);
         blocks.push(...audio);
         sourceMediaIds.push(mediaId);
         heard = {
-          transcript,
+          transcript, model, provider,
           confidence,
           low: confidence < inboundMedia.LOW_TRANSCRIPT_CONFIDENCE,
           // What Whisper decided it was listening to, and whether that contradicts
@@ -530,7 +530,7 @@ const PAGE = `<!DOCTYPE html>
                             (heard.unreadable ? ' · ' + heard.unreadable + ' word(s) illegible' : '') +
                             (heard.diacritics_suspect ? ' · no diacritics at all — check the spellings' : '') +
                             (heard.error ? ' · reading failed: ' + heard.error : '')
-                          : 'Whisper heard · confidence ' + Math.round((heard.confidence || 0) * 100) + '%' +
+                          : (heard.model || 'Speech engine') + (heard.confidence == null ? ' · unscored' : ' · confidence ' + Math.round(heard.confidence * 100) + '%') +
                             (heard.language ? ' · detected ' + heard.language : '') +
                             (heard.language_mismatch ? ' · does not match their profile' : '')) +
                         (heard.low ? ' · flagged unreliable to the agent' : '');
