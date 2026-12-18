@@ -58,6 +58,8 @@ ${message ? '<p class="error" role="alert">' + message + '</p>' : ''}
 }
 
 function room(storageKey, remaining) {
+  const configured = process.env.SANKO_RESEARCH_ORIGIN || '';
+  const radar = /^https:\/\/[a-z0-9.-]+\.chatgpt\.site$/.test(configured) ? configured : '';
   return page('Control Room', `<main id="console">
 <div class="welcome"><div><div class="kicker">Owner workspace</div><h1>Control Room</h1></div><p>Website session · 30 minutes</p></div>
 <a class="growth-link" href="#growth"><div><div class="kicker">Founder tools</div><strong>Growth desk</strong><p>Launch tasks, partnerships, experiments and the ten-year plan</p></div><span>Open →</span></a>
@@ -86,7 +88,7 @@ ${[['approvals','Approvals'],['review','Flagged items'],['vault','Vault records'
 <nav>${[['/','Homepage'],['/Meet-Sanko.pdf','Meet Sanko · PDF'],['/atlas/','Plant Atlas'],['/plants/','Plant names'],['/handbook/','Personal handbook'],['/practitioners/','Practitioner guide'],['/partners/','Partner brief'],['/research/','Research'],['/programmes/','Programmes'],['/journal/','Journal'],['/about/','Our story'],['/privacy/','Privacy']].map(([url,title]) => '<a href="' + url + '">' + title + ' <span>→</span></a>').join('')}</nav></section></aside>
 </div>
 </main>
-<main id="growthDesk" hidden data-seconds="${remaining}" data-key="${storageKey}">
+<main id="growthDesk" hidden data-seconds="${remaining}" data-key="${storageKey}" data-radar="${radar}">
 <script type="application/json" id="strategy">${JSON.stringify(strategy).replaceAll('<','\\u003c')}</script>
 <div id="desk"></div><dialog id="edit"></dialog><p role="status" id="saved" hidden></p>
 </main>`, true);

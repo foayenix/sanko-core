@@ -77,3 +77,27 @@ test('growth desk starts empty and separates early signals from mature results',
   score.returned=21;
   assert.throws(()=>validate(model,9),/counts/);
 });
+
+test('research import strips private fields and distinguishes old, partner and closed leads',async()=>{
+  const { packet, classify, upgrade, monday }=await import('../sanko-landing page/public/control-assets/engine.js');
+  const row={id:'fake-lead',funder:'Example',title:'Example',deadline:'2027-02-19T14:00:00+03:00',
+    checkedAt:'2027-02-17',deadlineLabel:'',verification:'Primary source',availability:'Open',route:'Partner',
+    priority:'High',workflow:{notes:'excluded'},valueLabel:'',eligibility:'',risk:'',nextAction:'',summary:'',sources:[{url:'https://example.org'}]};
+  const data={kind:'sanko-growth-1',opportunities:[row],briefs:[]};
+  const result=packet(data);
+  assert.ok(!JSON.stringify(result).includes('excluded'));
+  assert.equal(classify(row,'2027-02-19',Date.parse('2027-02-19T10:59Z')),'Partner');
+  assert.equal(classify(row,'2027-02-19',Date.parse('2027-02-19T11:00Z')),'Closed');
+  assert.equal(classify({...row,deadline:null},'2027-03-10'),'Recheck');
+  assert.equal(monday('2027-01-03'),'2026-12-28');
+  assert.deepEqual(upgrade({}).budgets,[]);
+  row.sources[0].url='javascript:void(0)';
+  assert.throws(()=>packet(data));
+});
+test('financial scenarios distinguish negative margin, no burn and months of runway',async()=>{
+  const { model }=await import('../sanko-landing page/public/control-assets/engine.js');
+  const base={cash:900000,income:0,cost:200000,fee:75000,delivery:25000,units:1};
+  assert.deepEqual(model(base),{margin:50000,net:-150000,runway:6,breakEven:4,afterYear:-900000});
+  assert.equal(model({...base,units:4}).runway,null);
+  assert.equal(model({...base,fee:0}).breakEven,null);
+});

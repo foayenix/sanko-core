@@ -105,3 +105,26 @@ progress::-moz-progress-bar{background:#423c91}
 .art{right:-20px;width:110px;height:76px;opacity:.38}
 #growthDesk footer a{display:block;width:fit-content}
 }
+
+#growthDesk nav{flex-wrap:wrap;gap:0 clamp(15px,2vw,31px)}
+#growthDesk nav a{font-size:14px}
+.weekly-strip{padding:22px 28px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between;background:#e8edce;gap:18px;border-left:4px solid #625d94}
+#growthDesk .weekly-strip a,#growthDesk .sync a{margin:0;white-space:nowrap}
+#growthDesk .sync{padding:12px 18px 20px;background:#f1eee5;margin-bottom:20px}
+#growthDesk .load{display:inline-flex;align-items:center;cursor:pointer;position:relative;padding:10px 12px;border:1px solid var(--navy);margin:0;font-size:14px}
+#growthDesk .load input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#growthDesk .load:focus-within{outline:3px solid #ba593e}
+#growthDesk .signal{padding:22px 0;border-top:1px solid var(--line)}
+#growthDesk .signal h3{font-size:24px}
+#growthDesk .signal p{margin:7px 0;max-width:80ch}
+#growthDesk .signal details{border:0;padding:8px 0}
+#growthDesk .signal summary{font-size:15px}
+#growthDesk .limit{font-weight:650;color:#8a3e25}
+#growthDesk .copytext{white-space:pre-wrap}
+#growthDesk #yearStage{width:100%;background:white;padding:12px;font:inherit;border:1px solid #bcb9b4;margin:8px 0 10px;color:var(--navy)}
+#growthDesk .plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin:20px 0}
+#growthDesk .plans article{padding:18px;background:var(--sand)}
+#growthDesk .plans h3{font-size:22px}
+#growthDesk .plans p{margin:10px 0;font-size:15px}
+@media(max-width:640px){#growthDesk nav{gap:0 14px}#growthDesk nav a{font-size:13px}.weekly-strip{display:block;padding:18px}#growthDesk .weekly-strip a{margin-top:12px}}
+

@@ -51,6 +51,6 @@ if (byId('server')) {
     byId('names').textContent = names.size.toLocaleString('en-GB');
   }).catch(() => { byId('scope').textContent = 'Counts unavailable. Open the Atlas to retry.'; });
 }
-if (location.hash.startsWith('#growth') && byId('password')) {
-  byId('password').form.action = '/control-room#growth';
+if (/^#growth(?:-[a-z]+)?$/.test(location.hash) && byId('password')) {
+  byId('password').form.action = '/control-room'+location.hash;
 }
