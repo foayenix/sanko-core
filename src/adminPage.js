@@ -457,9 +457,29 @@ function _qualityView({ unknownCount, counts, corrections, quality, evaluation, 
         </ol>
       </div>
     </div>
+    ${_botQuality(runtime.feedback)}
     ${_modelLab(runtime.lab)}
     ${_modelQualityPanel(quality)}
   </section>`;
+}
+
+function _botQuality(review) {
+  if (review === undefined) return '';
+  const title = '<div class="section-line"><h2>Bot feedback</h2><span>Rolling 7 days · previous 7 days</span></div>';
+  if (!review) return '<div class="registry-panel quality-record">' + title + '<p>Feedback counts are unavailable.</p></div>';
+  return `<div class="registry-panel quality-record">${title}
+    ${!review.enabled ? '<p>Collection is off. Only historical events are shown.</p>' : ''}
+    ${review.truncated ? '<p>Partial sample of recent events. Counts are lower bounds.</p>' : ''}
+    ${review.groups.map(group => `<h3>${group.channel === 'whatsapp' ? 'WhatsApp' : 'Simulator'}</h3>
+      <p>${group.turns[0]} model turns this week · ${group.turns[1]} last week</p>
+      ${group.items.length ? `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Signal</th><th>This week</th><th>Last week</th><th>What to check</th></tr></thead>
+        <tbody>${group.items.map(i => `<tr><td>${_esc(i.label)}${i.counts[0] >= 2 ? '<small>Queued for testing</small>' : ''}</td>
+          <td>${i.counts[0]}</td><td>${i.counts[1]}</td><td>${_esc(i.action)}<small>Case ${_esc(i.scenario)}</small></td></tr>`).join('')}</tbody>
+      </table></div>` : '<p>No issues logged in this window.</p>'}
+    `).join('')}
+    <p>Two signals in one channel this week select a fictional test for the next local review. Counts include repeat reports. Run <code>npm run bot:review -- --run</code> on the home server.</p>
+  </div>`;
 }
 
 // Per-model correction rate. This is the read that answers "is the adapter we

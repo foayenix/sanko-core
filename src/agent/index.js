@@ -9,6 +9,9 @@
 // rather than returned at the end, so a practitioner sees "Let me save that…"
 // before a slow database write instead of silence.
 
+const { isDeepStrictEqual } = require('node:util');
+const { shortcut } = require('./shortcuts');
+const quality = require('./quality');
 const log = require('../utils/log');
 const handover = require('./handover');
 const { envBool } = require('../utils/env');
@@ -78,29 +81,41 @@ function stripImagesForStorage(content) {
   );
 }
 
-// Which records the agent has actually read in this conversation.
-//
-// update_formulation's gate needs evidence that the agent looked at the row
-// before telling a practitioner what is in it, and that evidence is the
-// get_formulation tool_use already sitting in the history. Reading it from there
-// is what lets the gate span turns: a record read before the confirmation
-// question still counts when the answer arrives in the next turn.
-//
-// History is a 40-message, 24-hour window, so a read that has aged out stops
-// counting and the agent is made to look again. That is the right direction to
-// fail — re-reading costs a round trip, while confirming against a value nobody
-// checked costs a practitioner their record.
+// Only a paired, successful read from the previous completed exchange is
+// evidence. A failed request, orphaned result or model hint cannot grant it.
 function recordsRead(messages) {
   const codes = new Set();
-  for (const message of messages) {
-    if (!Array.isArray(message.content)) continue;
-    for (const block of message.content) {
-      if (block?.type === 'tool_use' && block.name === 'get_formulation' && block.input?.short_code) {
-        codes.add(String(block.input.short_code).toUpperCase());
-      }
+  const start = messages.findLastIndex(m => m.role === 'user' && !_hasBlock(m, 'tool_result'));
+  if (start < 0 || messages.at(-1)?.role !== 'assistant') return codes;
+  for (let i = start + 1; i < messages.length - 1; i++) {
+    const request = messages[i], response = messages[i + 1];
+    if (request.role !== 'assistant' || response.role !== 'user' ||
+        !Array.isArray(request.content) || !Array.isArray(response.content)) continue;
+    for (const call of request.content) {
+      if (call?.type !== 'tool_use' || !call.id || !call.input?.short_code) continue;
+      const code = String(call.input.short_code).toUpperCase();
+      const result = response.content.find(b => b?.type === 'tool_result' && b.tool_use_id === call.id);
+      if (!result || result.is_error) continue;
+      let data;
+      try { data = JSON.parse(result.content); } catch { continue; }
+      if (data?.ok !== true || data.short_code !== code) continue;
+      if (call.name === 'get_formulation') codes.add(code);
+      if (call.name === 'update_formulation') codes.delete(code);
     }
   }
   return codes;
+}
+
+function receiptFor(writes) {
+  return writes.map(w => (w.name === 'save_formulation' ? 'Saved' : 'Updated') +
+    ' *' + w.result.short_code + '*.').join(' ') + ' Send /recent to check your Vault.';
+}
+
+// Ignore confidence and transcription metadata when comparing repeated
+// calls. A page may still contain several genuinely different formulations.
+function fields(input) {
+  return ['condition_local', 'condition_std', 'plants', 'preparation', 'dosage', 'notes']
+    .map(k => input?.[k] ?? null);
 }
 
 // ─── main loop ────────────────────────────────────────────────────────────────
@@ -112,7 +127,14 @@ function recordsRead(messages) {
 // client       — Anthropic client override; defaults to the shared one
 //
 // Returns { replies, toolCalls, stopped } for tests and the simulator.
-async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMessageKey = null, send, sendPatientConsent, client = llm.getClient() }) {
+async function runAgent(options) {
+  const quick = await shortcut(options);
+  if (quick) return quick;
+  const { practitioner, content, channel, sourceMediaIds = [], inboundMessageKey = null,
+    send, sendPatientConsent } = options;
+  const signals = new Set();
+  const writes = [];
+  let finalText = false;
   const userContent = typeof content === 'string' ? [{ type: 'text', text: content }] : content;
   const currentUserText = userContent
     .filter(block => block?.type === 'text')
@@ -121,6 +143,20 @@ async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMes
   const tools = selectTools();
 
   const history = sanitizeHistory(await db.loadAgentMessages(practitioner.id));
+  // The two standard negative buttons must work even when inference is
+  // unavailable. Keep the refusal in history and expire any pending read.
+  const decline = currentUserText.trim().toLowerCase().replace(/[.!]+$/, '');
+  if (options.allowShortcuts !== false && userContent.length === 1 && !sourceMediaIds.length &&
+      ['no, leave it', 'no, fix something', 'no, leave it as it is'].includes(decline)) {
+    const text = decline === 'no, fix something' ? 'I haven’t saved that draft. What should I correct?' :
+      'I’ve left the record unchanged.';
+    await send(text, []);
+    await db.appendAgentMessages(practitioner.id, [
+      { role: 'user', content: userContent },
+      { role: 'assistant', content: [{ type: 'text', text }] },
+    ], null);
+    return { replies: [{ text, choices: [] }], toolCalls: [], stopped: 'end_turn' };
+  }
   const enabled = envBool('SANKO_HANDOVER') && registration.state(practitioner).complete;
   let resume = '';
   if (enabled && !history.length) {
@@ -130,6 +166,7 @@ async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMes
       log.warn('agent.handover_unavailable', {});
     }
   }
+  const readRecords = recordsRead(history);
   const messages = [...history, { role: 'user', content: userContent }];
 
   // Only the turns produced now get persisted; history is already stored.
@@ -141,15 +178,26 @@ async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMes
 
   for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration++) {
     const startedAt = Date.now();
-    const response = await client.messages.create({
-      model: llm.modelName(),
-      max_tokens: MAX_TOKENS,
-      // cache_control on the last system block caches the system prompt across
-      // turns on the hosted provider; Ollama ignores it, which costs nothing.
-      system: [{ type: 'text', text: [buildSystemPrompt(practitioner), resume].filter(Boolean).join('\n'), cache_control: { type: 'ephemeral' } }],
-      tools,
-      messages,
-    });
+    let response;
+    try {
+      response = await (options.client ?? llm.getClient()).messages.create({
+        model: llm.modelName(),
+        max_tokens: MAX_TOKENS,
+        // cache_control on the last system block caches the system prompt across
+        // turns on the hosted provider; Ollama ignores it, which costs nothing.
+        system: [{ type: 'text', text: [buildSystemPrompt(practitioner), resume].filter(Boolean).join('\n'), cache_control: { type: 'ephemeral' } }],
+        tools,
+        messages,
+      });
+    } catch (error) {
+      signals.add('interrupted');
+      if (!writes.length) {
+        await quality.record(channel, 'turn', signals);
+        throw error;
+      }
+      stopped = 'interrupted';
+      break;
+    }
     const durationMs = Date.now() - startedAt;
 
     db.logEvent({
@@ -185,17 +233,25 @@ async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMes
       output_tokens: response.usage?.output_tokens ?? null,
     });
 
-    // Snapshotted before this response joins the history on purpose. A
-    // get_formulation in the *same* response has not put anything in front of
-    // the practitioner yet, so it must not authorise an update sitting beside
-    // it — the read has to have happened in an earlier step for its result to
-    // have been shown.
-    const readRecords = recordsRead(messages);
+    // A code in a model-generated receipt must come from this turn's
+    // successful writes. Discard premature claims from both chat and history.
+    const safeContent = response.content.filter(block => {
+      if (block.type !== 'text') return true;
+      const matches = block.text.matchAll(/\b(?:saved|updated)\s+(?:as\s+)?\**(FM-\d+)\b/gi);
+      for (const [, code] of matches) {
+        if (!writes.some(w => w.result.short_code === code.toUpperCase())) {
+          signals.add('receipt');
+          return false;
+        }
+      }
+      return true;
+    });
+    const toolUses = safeContent.filter(b => b.type === 'tool_use');
+    const before = replies.length;
+    messages.push({ role: 'assistant', content: safeContent });
+    fresh.push({ role: 'assistant', content: safeContent });
 
-    messages.push({ role: 'assistant', content: response.content });
-    fresh.push({ role: 'assistant', content: response.content });
-
-    for (const block of response.content) {
+    for (const block of safeContent) {
       if (block.type === 'text' && block.text.trim()) {
         // Buttons travel with the message that offers them; send() decides how
         // to render them for its transport.
@@ -208,30 +264,47 @@ async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMes
       }
     }
 
-    const toolUses = response.content.filter(b => b.type === 'tool_use');
     if (toolUses.length === 0) {
+      finalText = replies.length > before;
+      if (!finalText) fresh.pop();
       stopped = response.stop_reason ?? 'end_turn';
       break;
     }
 
     const results = [];
     for (const call of toolUses) {
-      const result = await executeTool(call.name, call.input, {
-        practitioner,
-        inboundMessageKey,
-        sourceMediaId: sourceMediaIds.at(-1) ?? null,
-        currentUserText,
-        sendPatientConsent,
-        readRecords,
-      });
-      toolCalls.push({ name: call.name, input: call.input, result });
+      const code = String(call.input?.short_code ?? '').toUpperCase();
+      const duplicate = writes.find(w => w.name === call.name &&
+        (call.name === 'update_formulation' ? w.result.short_code === code :
+          isDeepStrictEqual(fields(w.input), fields(call.input))));
+      let result;
+      if (duplicate) {
+        signals.add('duplicate');
+        result = { ok: false, error: 'Already recorded as ' + duplicate.result.short_code + '. Do not repeat this write.' };
+      } else if (call.name === 'update_formulation' && !readRecords.has(code) &&
+          toolCalls.some(t => t.name === 'get_formulation' && t.result?.ok && t.result.short_code === code)) {
+        signals.add('blocked_edit');
+        result = { ok: false, error: 'Show the existing value and proposed change now. Wait for the practitioner to agree in a new message.' };
+      } else {
+        result = await executeTool(call.name, call.input, {
+          practitioner, inboundMessageKey, sourceMediaId: sourceMediaIds.at(-1) ?? null,
+          currentUserText, sendPatientConsent, readRecords,
+        });
+        if (call.name === 'update_formulation' && !readRecords.has(code) && result?.ok === false) signals.add('blocked_edit');
+      }
+      const entry = { name: call.name, input: call.input, result };
+      toolCalls.push(entry);
+      if (result?.ok && ['save_formulation', 'update_formulation'].includes(call.name)) writes.push(entry);
       results.push({
         type: 'tool_result',
         tool_use_id: call.id,
         content: JSON.stringify(result),
         is_error: result?.ok === false,
       });
-      if (result?.account_deleted === true) accountDeleted = true;
+      if (result?.account_deleted === true) {
+        accountDeleted = true;
+        break;
+      }
     }
 
     if (accountDeleted) {
@@ -248,10 +321,12 @@ async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMes
     if (iteration === MAX_TOOL_ITERATIONS - 1) stopped = 'max_iterations';
   }
 
-  // The agent finished on a tool call without saying anything, or ran out of
-  // iterations. Either way the practitioner is owed a reply.
-  if (replies.length === 0) {
-    const fallback = "Sorry — I got tangled up there. Could you say that again?";
+  // A preamble is not a receipt. A model outage after a successful write
+  // must never invite another save. Keep tool results paired in history.
+  if (!accountDeleted && (!finalText || stopped === 'max_tokens')) {
+    signals.add('fallback');
+    const fallback = writes.length ? receiptFor(writes) :
+      'I couldn’t finish that reply. Send /recent to check your Vault or /help for options.';
     replies.push({ text: fallback, choices: [] });
     await send(fallback, []);
     fresh.push({ role: 'assistant', content: [{ type: 'text', text: fallback }] });
@@ -262,9 +337,10 @@ async function runAgent({ practitioner, content, sourceMediaIds = [], inboundMes
   if (!accountDeleted) {
     const hint = enabled ? handover.checkpoint(toolCalls, replies, stopped) : null;
     await db.appendAgentMessages(practitioner.id, fresh, hint);
+    await quality.record(channel, 'turn', signals);
   }
 
-  return { replies, toolCalls, stopped };
+  return { replies, toolCalls, stopped, qualitySignals: [...signals] };
 }
 
 module.exports = { runAgent, buildSystemPrompt, sanitizeHistory, stripImagesForStorage, recordsRead };

@@ -14,6 +14,7 @@
     "preview:admin": "node scripts/preview-admin.js",
     "preview:dashboard": "node scripts/preview-dashboard.js",
     "test": "node --require ./tests/helpers/offline.js --test tests/*.test.js",
+    "bot:review": "node scripts/bot-review.js",
     "model:lab": "node scripts/model-lab.js",
     "speech:compare": "node scripts/speech-lab.js",
     "doctor": "node scripts/doctor.js",

@@ -13,6 +13,7 @@ const { requireAuth } = require('./utils/basicAuth');
 // shared module object to run the whole room against an in-memory store, and a
 // destructured reference would keep pointing at the real one.
 const db = require('./services/supabase');
+const botQuality = require('./agent/quality');
 const { renderAdminPage } = require('./adminPage');
 const governance = require('./services/governance');
 const { BACKUP_DIR } = require('../scripts/backup');
@@ -28,7 +29,7 @@ router.use('/assets', express.static(path.join(__dirname, '..', 'sanko-landing p
 
 router.get('/', auth, async (req, res) => {
   try {
-    const [counts, practitioners, formulations, flagged, usage, corrections, quality, transcripts] = await Promise.all([
+    const [counts, practitioners, formulations, flagged, usage, corrections, quality, transcripts, feedback] = await Promise.all([
       db.adminGetCounts(),
       db.adminGetPractitioners(),
       db.adminGetFormulations(),
@@ -45,6 +46,7 @@ router.get('/', auth, async (req, res) => {
         log.warn('admin.transcript_queue_unavailable', { error: err.message, hint: 'apply supabase/011' });
         return [];
       }),
+      botQuality.review().catch(() => null),
     ]);
     // Separate from the batch above so a missing 016 costs the Sign-ups view
     // and nothing else.
@@ -69,7 +71,7 @@ router.get('/', auth, async (req, res) => {
       backup: backupStatus(),
       governance: await governanceStatus(),
       operator: req.operator ?? null,
-      runtime: _runtimeStatus(),
+      runtime: { ..._runtimeStatus(), feedback },
     }));
   } catch (err) {
     log.error('admin.page_failed', { error: err.message });

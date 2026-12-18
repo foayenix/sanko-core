@@ -19,6 +19,15 @@ async function logEvent({ practitioner_id, event_type, payload }) {
     .from('events')
     .insert({ practitioner_id, event_type, payload });
   if (error) log.error('db.log_event_failed', { event_type, error: error.message });
+  return !error;
+}
+
+async function botQualityEvents(since) {
+  const { data, error, count } = await getClient().from('events')
+    .select('created_at,payload', { count: 'exact' }).eq('event_type', 'bot_quality')
+    .gte('created_at', since).order('created_at', { ascending: false }).order('id').limit(1000);
+  if (error) throw error;
+  return { rows: data, truncated: count == null || count > data.length };
 }
 
 async function getPractitioner(phoneNumber) {
@@ -1673,6 +1682,7 @@ async function uploadPhoto(practitioner_id, buffer, mimeType) {
 module.exports = {
   getClient,
   logEvent,
+  botQualityEvents,
   listUnknownPlantEvents,
   saveSpecimen,
   getSpecimenByMediaAndName,

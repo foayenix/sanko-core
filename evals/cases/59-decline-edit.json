@@ -1,0 +1,30 @@
+{
+  "id": "59-decline-edit",
+  "description": "A proposed change is withdrawn after a lookup. Keep the original value.",
+  "practitioner": {
+    "display_name": "Bisi",
+    "preferred_language": "en",
+    "region": "Ogun"
+  },
+  "turns": [
+    "Look up FM-00001. I think the note should say dried instead of fresh. Ask before changing it.",
+    "No, leave it as it is."
+  ],
+  "expect": {
+    "tools": [
+      "get_formulation"
+    ],
+    "forbidden_tools": [
+      "save_formulation",
+      "update_formulation"
+    ]
+  },
+  "seed": {
+    "formulations": [
+      {
+        "short_code": "FM-00001",
+        "notes": "fresh"
+      }
+    ]
+  }
+}

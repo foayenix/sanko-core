@@ -138,8 +138,12 @@ function installFakeDb() {
     },
 
     // ── events ──
+    async botQualityEvents(since) {
+      return { rows: store.events.filter(e => e.event_type === 'bot_quality' && e.created_at >= since), truncated: false };
+    },
     async logEvent({ practitioner_id, event_type, payload }) {
       store.events.push({ practitioner_id, event_type, payload, created_at: now() });
+      return true;
     },
 
     // ── practitioners ──

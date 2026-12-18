@@ -106,7 +106,10 @@ phone.
 npm run dev
 ```
 
-Open `http://localhost:3000/simulator` and talk to the agent. Nothing leaves the box.
+Open `http://localhost:3000/simulator` with an operator account. Try `/help`,
+`/recent` and `/feedback` using fictional data. The simulator uses the configured
+database and model. See [Bot feedback and daily review](docs/BOT_QUALITY.md)
+for the optional home-server test loop and its privacy boundaries.
 
 ## Trying the agent on WhatsApp with Baileys
 

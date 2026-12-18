@@ -301,10 +301,9 @@ describe('recordsRead', () => {
   it('finds a record read in an earlier turn, so the gate survives the confirmation', () => {
     const codes = recordsRead([
       { role: 'user', content: [{ type: 'text', text: 'change the dosage on FM-00001' }] },
-      { role: 'assistant', content: [{ type: 'tool_use', name: 'get_formulation', input: { short_code: 'FM-00001' } }] },
-      { role: 'user', content: [{ type: 'tool_result', content: '{}' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'read1', name: 'get_formulation', input: { short_code: 'FM-00001' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'read1', content: JSON.stringify({ ok: true, short_code: 'FM-00001' }) }] },
       { role: 'assistant', content: [{ type: 'text', text: 'It says one cup twice daily. Change it?' }] },
-      { role: 'user', content: [{ type: 'text', text: 'Yes, change it.' }] },
     ]);
     assert.deepEqual([...codes], ['FM-00001']);
   });
@@ -681,12 +680,12 @@ describe('runAgent', () => {
   it('sends markdown **bold** as WhatsApp *bold*', async () => {
     const p = fake.store.seedPractitioner();
     const sent = [];
-    const client = fakeClient([textResponse('Saved as **FM-00001**.\n[[Done | Add another]]')]);
+    const client = fakeClient([textResponse('Check **FM-00001**.\n[[Done | Add another]]')]);
 
     const result = await runAgent({ practitioner: p, content: 'save it', send: t => sent.push(t), client });
 
-    assert.deepEqual(sent, ['Saved as *FM-00001*.']);
-    assert.deepEqual(result.replies, [{ text: 'Saved as *FM-00001*.', choices: ['Done', 'Add another'] }]);
+    assert.deepEqual(sent, ['Check *FM-00001*.']);
+    assert.deepEqual(result.replies, [{ text: 'Check *FM-00001*.', choices: ['Done', 'Add another'] }]);
   });
 
   it('runs a tool call and feeds the result back to the model', async () => {

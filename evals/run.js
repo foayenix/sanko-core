@@ -117,6 +117,10 @@ function validateCase(testCase, filename = '<case>') {
   // A typo here is silent otherwise: scoreChoices treats an unrecognised value
   // as "no expectation" and passes, so the case would look green while asserting
   // nothing at all.
+  if (testCase.expect?.max_saves != null &&
+      (!Number.isSafeInteger(testCase.expect.max_saves) || testCase.expect.max_saves < 0)) {
+    errors.push(filename + ' max_saves must be a non-negative integer');
+  }
   if (testCase.expect?.tools_may_refuse != null &&
       (!Array.isArray(testCase.expect.tools_may_refuse) ||
        testCase.expect.tools_may_refuse.some(t => typeof t !== 'string'))) {
@@ -241,6 +245,7 @@ async function runCase(testCase, { installFakeDb, runAgent, llm, scoreCase }) {
     const started = Date.now();
     const calls = [];
     const replies = [];
+    const qualitySignals = new Set();
     let stopped;
 
     for (const turn of turns) {
@@ -253,6 +258,7 @@ async function runCase(testCase, { installFakeDb, runAgent, llm, scoreCase }) {
       });
       calls.push(...result.toolCalls);
       replies.push(...result.replies);
+      for (const signal of result.qualitySignals ?? []) qualitySignals.add(signal);
       stopped = result.stopped;
     }
 
@@ -261,7 +267,7 @@ async function runCase(testCase, { installFakeDb, runAgent, llm, scoreCase }) {
     // text is invisible in the tool calls, and it is most of the experience.
     const scored = scoreCase({ ...testCase, input: turns.map(turnText).join('\n') }, calls, { replies });
 
-    return { ...scored, replies, turns: turns.length, ms: Date.now() - started, stopped };
+    return { ...scored, replies, qualitySignals: [...qualitySignals], turns: turns.length, ms: Date.now() - started, stopped };
   } catch (err) {
     return scoreCase(testCase, [], { error: err.message });
   } finally {
