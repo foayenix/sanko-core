@@ -9,7 +9,7 @@ Care and evidence previews use fictional records.
 
 ## Knowledge lives on
 
-[Home server, Vault handovers and Model Lab](docs/LOCAL_AI.md)
+[Home server, Vault handovers and Model Lab](docs/LOCAL_AI.md) · [Atlas research names](docs/ATLAS_RESEARCH.md)
 
 - Run `git fetch origin --prune` and `node scripts/branch-review.js` to inspect the remote branches. The report never deletes branches.
 - Apply migrations through 030 before running this agent. Check the [027 conflict](docs/BRANCH_REVIEW.md) first on an existing database.

@@ -38,6 +38,8 @@
     "eval:draft": "node scripts/draft-eval-cases.js draft",
     "eval:drafts": "node scripts/draft-eval-cases.js status",
     "promote-model": "node scripts/promote-model.js",
+    "atlas:check": "node scripts/atlas-research.js",
+    "atlas:build": "node scripts/atlas-research.js --write",
     "plants:build": "node scripts/build-plant-data.js",
     "plants:pull": "node scripts/plant-review.js pull",
     "plants:review": "node scripts/plant-review.js status",
