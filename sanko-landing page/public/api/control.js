@@ -1,0 +1,135 @@
+/* global process */
+// A dedicated website session. Never accept, forward or cache Vault credentials.
+import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+
+const cookie = '__Host-sanko_owner';
+const lifetime = 30 * 60;
+const path = '/control-room';
+const hash = value => createHash('sha256').update(value).digest();
+const equal = (a,b) => timingSafeEqual(hash(a), hash(b));
+function sign(key, payload) {
+  return createHmac('sha256', key).update('sanko-web-v1|' + payload).digest('hex');
+}
+
+function session(key, now) {
+  const payload = (now + lifetime) + '.' + randomBytes(24).toString('hex');
+  return payload + '.' + sign(key, payload);
+}
+
+function check(key, header, now) {
+  const raw = header?.split(';').map(s => s.trim()).find(s => s.startsWith(cookie + '='))?.slice(cookie.length + 1) || '';
+  if (!/^[0-9]{10}\.[0-9a-f]{48}\.[0-9a-f]{64}$/.test(raw)) return false;
+  const [expires, nonce, mac] = raw.split('.');
+  return Number(expires) > now && Number(expires) <= now + lifetime &&
+    equal(sign(key, expires + '.' + nonce), mac);
+}
+
+const logo = '<a class="brand" href="/"><svg viewBox="0 0 75 81" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M0 0H39L49 11V28H75V57H49V81H0Z M19 14H31V27H19Z"/></svg>SANKO</a>';
+function page(title, main, authenticated = false) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>${title} · Sanko</title><link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/control-assets/room.css">
+<script src="/control-assets/room.js" defer></script></head>
+<body class="${authenticated ? 'room' : 'entry'}">
+<header><div class="bar">${logo}${authenticated ?
+    '<form method="post" action="/control-room"><input type="hidden" name="action" value="logout"><button class="outline">Sign out</button></form>' :
+    '<a href="/">← Back to website</a>'}</div></header>
+${main}</body></html>`;
+}
+
+function login(message = '') {
+  return page('Owner sign-in', `<main><div class="intro"><div class="kicker">Private access</div><h1>Control Room</h1>
+<p>Manage Sanko and open your private workspace.</p></div>
+<form class="login" method="post" action="/control-room" autocomplete="on">
+<input type="hidden" name="action" value="login">
+<input type="text" name="username" hidden value="owner" autocomplete="username">
+<label for="password">Website password</label>
+<div class="input"><input id="password" name="password" type="password" required maxlength="256" autocomplete="current-password" spellcheck="false" autocapitalize="none">
+<button type="button" id="reveal" aria-controls="password" aria-pressed="false">Show</button></div>
+${message ? '<p class="error" role="alert">' + message + '</p>' : ''}
+<button class="primary">Sign in <span>→</span></button>
+<p class="hint">Use your Sanko website password. Keep your home server password separate.</p>
+</form></main>`);
+}
+
+function room() {
+  return page('Control Room', `<main>
+<div class="welcome"><div><div class="kicker">Owner workspace</div><h1>Control Room</h1></div><p>Website session · 30 minutes</p></div>
+<div class="layout"><div>
+<section class="private">
+<div class="kicker">Private workspace</div><h2>Home server</h2>
+<p>Open the full Control Room on your own server. You’ll sign in there separately. Practitioner records stay on the server.</p>
+<a class="primary" data-local="/admin/" target="_blank" rel="noopener noreferrer">Open Control Room <span>↗</span></a>
+<div class="tools">
+${[['approvals','Approvals'],['review','Flagged items'],['vault','Vault records'],['transcripts','Readings'],['signups','Applications'],['quality','Bot quality'],['plants','Plant proposals'],['system','System health']].map(([id,label]) =>
+    '<a data-local="/admin/#' + id + '" target="_blank" rel="noopener noreferrer">' + label + ' <span>↗</span></a>').join('')}
+<a data-local="/simulator" target="_blank" rel="noopener noreferrer">Bot simulator <span>↗</span></a></div>
+<details id="settings"><summary>Server address · <span id="host">Set up access</span></summary>
+<p>On the computer running Sanko, use the local address below. On another device, enter the private HTTPS address of your server. Use only an address you control.</p>
+<form id="server"><label for="address">Server URL</label>
+<input type="url" id="address" required placeholder="https://your-server" autocomplete="off">
+<button class="secondary">Save on this browser</button> <button type="button" id="clear">Reset</button>
+<p role="status" id="notice"></p></form></details>
+<p class="hint" id="route">Links require your home server to be running and reachable.</p>
+</section>
+<section class="atlas"><div class="kicker">Published sources</div><h2>Atlas overview</h2>
+<div class="stats"><a href="/atlas/"><b id="taxa">—</b>Catalogue names</a><a href="/atlas/#nigeria"><b id="names">—</b>Research spellings</a><a href="/atlas/#sources"><b id="papers">—</b>Source papers</a></div>
+<p class="hint" id="scope">Research spellings can include synonyms. Check each identification against its source.</p>
+</section></div>
+<aside><section><div class="kicker">Sanko.africa</div><h2>Public website</h2>
+<nav>${[['/','Homepage'],['/Meet-Sanko.pdf','Meet Sanko · PDF'],['/atlas/','Plant Atlas'],['/plants/','Plant names'],['/handbook/','Personal handbook'],['/practitioners/','Practitioner guide'],['/partners/','Partner brief'],['/research/','Research'],['/programmes/','Programmes'],['/journal/','Journal'],['/about/','Our story'],['/privacy/','Privacy']].map(([url,title]) => '<a href="' + url + '">' + title + ' <span>→</span></a>').join('')}</nav></section></aside>
+</div>
+</main>`, true);
+}
+
+export default function handler(req, res) {
+  const headers = {
+    'Cache-Control':'private, no-store, max-age=0', 'Vercel-CDN-Cache-Control':'no-store',
+    'Content-Type':'text/html; charset=utf-8','X-Robots-Tag':'noindex, nofollow, noarchive',
+    'X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff', 'Referrer-Policy':'same-origin',
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+  };
+  for (const [name,value] of Object.entries(headers)) res.setHeader(name,value);
+  const finish = (code, body = '') => { res.statusCode = code; res.end(req.method === 'HEAD' ? '' : body); };
+  const key = process.env.SANKO_CONTROL_PASSWORD;
+  const enabled = process.env.SANKO_CONTROL_MODE === 'private' && key && key.length >= 16 && key.length <= 256;
+  const now = Math.floor(Date.now()/1000);
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    if (enabled && check(key, req.headers.cookie, now)) return finish(200,room());
+    return finish(200,login(enabled ? '' : 'Sign-in is unavailable on this deployment.'));
+  }
+  if (req.method !== 'POST') return finish(405);
+  const host = req.headers.host;
+  if (!['www.sanko.africa','sanko.africa'].includes(host) || req.headers.origin !== 'https://' + host) return finish(403);
+  if (req.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return finish(415);
+  if (Number(req.headers['content-length']) > 4096) return finish(413);
+  const form = typeof req.body === 'string' ? Object.fromEntries(new URLSearchParams(req.body)) : req.body;
+  const logout = form?.action === 'logout';
+  if (!logout) {
+    if (!enabled) return finish(503,login('Sign-in is unavailable on this deployment.'));
+    const ip = String(req.headers['x-real-ip'] || 'unknown');
+    if (!allowed(ip,now)) return finish(429,login('Too many attempts. Wait a few minutes and try again.'));
+    if (form?.action !== 'login' || typeof form.password !== 'string' || form.password.length > 256 || !equal(form.password,key)) {
+      return finish(401,login('That password didn’t match. Try again.'));
+    }
+    attempts.delete(ip);
+  }
+  res.setHeader('Set-Cookie',cookie + '=' + (logout ? '' : session(key,now)) +
+    '; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=' + (logout ? 0 : lifetime));
+  res.setHeader('Location',path);
+  return finish(303);
+}
+
+// Best effort per warm function. A platform-level limit can cover multiple instances.
+const attempts = new Map();
+function allowed(ip, now) {
+  let row = attempts.get(ip);
+  if (!row || row.until <= now) {
+    if (attempts.size >= 4096) attempts.delete(attempts.keys().next().value);
+    row = { until:now + 300, count:0 };
+    attempts.set(ip,row);
+  }
+  return ++row.count <= 8;
+}

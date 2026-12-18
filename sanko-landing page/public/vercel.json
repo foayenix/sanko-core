@@ -4,6 +4,10 @@
   "outputDirectory": ".",
   "rewrites": [
     {
+      "source": "/control-room",
+      "destination": "/api/control"
+    },
+    {
       "source": "/",
       "destination": "/landing-v2/index.html"
     }
@@ -17,6 +21,13 @@
           "value": "public, max-age=31536000, immutable"
         }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/admin",
+      "destination": "/control-room",
+      "permanent": false
     }
   ]
 }
