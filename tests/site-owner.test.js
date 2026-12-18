@@ -23,7 +23,7 @@ function invoke(body, cookie, overrides = {}) {
 }
 test('public sign-in contains no private console and refuses cross-site submissions', () => {
   assert.match(invoke().html,/autocomplete="current-password"/);
-  assert.doesNotMatch(invoke().html,/data-local|Bot simulator|Approvals/);
+  assert.doesNotMatch(invoke().html,/data-local|Bot simulator|Approvals|growthDesk|data-key|Beat the notebook/);
   assert.equal(invoke({ action: 'login', password: 'incorrect' }).status,401);
   assert.equal(invoke({ action: 'login', password },null,{ origin: 'https://elsewhere.invalid' }).status,403);
   assert.equal(invoke({ action: 'login', password },null,{ 'content-type': 'text/plain' }).status,415);
@@ -36,7 +36,10 @@ test('only a signed, unexpired session reaches the console and sign-out clears t
   assert.match(value,/^__Host-.*Path=\/; HttpOnly; Secure; SameSite=Strict; Max-Age=1800$/);
   const cookie = value.split(';')[0];
   assert.match(invoke(null,cookie).html,/data-local="\/admin\/#approvals"/);
-  assert.doesNotMatch(invoke(null,cookie.slice(0,-2)+'XX').html,/data-local/);
+  const ownerPage = invoke(null,cookie).html;
+  assert.match(ownerPage,/id="growthDesk" hidden data-seconds="\d+" data-key="[a-f0-9]{64}"/);
+  assert.match(ownerPage,/Beat the notebook/);
+  assert.doesNotMatch(invoke(null,cookie.slice(0,-2)+'XX').html,/data-local|growthDesk|data-key/);
   assert.match(invoke({ action:'logout' },cookie).headers['Set-Cookie'],/Max-Age=0$/);
   const now = Date.now();
   t.mock.method(Date,'now',() => now + 1801000);
@@ -49,4 +52,28 @@ test('burst protection and missing configuration fail closed', () => {
   delete process.env.SANKO_CONTROL_PASSWORD;
   assert.equal(invoke({ action:'login', password }).status,503);
   assert.doesNotMatch(invoke().html,/data-local/);
+});
+
+test('growth desk starts empty and separates early signals from mature results', async () => {
+  const { metrics, emptyDesk, validate } = await import('../sanko-landing page/public/control-assets/measures.js');
+  const { strategy } = await import('../sanko-landing page/public/api/_strategy.js');
+  assert.equal(strategy.years.length,10);
+  const model=emptyDesk();
+  assert.deepEqual(model.scores,[]);
+  validate(model,strategy.tasks.length);
+  const score={date:'2027-01-03',cohort:'Founding 25',enrolled:25,started:22,saved:20,five:15,returned:13,cost:130000,minutes:120,incidents:0,note:'',mature:false};
+  model.scores.push(score);
+  validate(model,strategy.tasks.length);
+  assert.equal(metrics(score).status,'wait');
+  score.mature=true;
+  assert.equal(metrics(score).status,'review');
+  assert.equal(metrics(score).cost,10000);
+  score.incidents=1;
+  assert.equal(metrics(score).status,'pause');
+  score.incidents=0;
+  score.returned=0;
+  assert.equal(metrics(score).cost,null);
+  assert.equal(metrics(score).status,'repeat');
+  score.returned=21;
+  assert.throws(()=>validate(model,9),/counts/);
 });

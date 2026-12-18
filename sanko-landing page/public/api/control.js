@@ -2,6 +2,8 @@
 // A dedicated website session. Never accept, forward or cache Vault credentials.
 import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 
+import { strategy } from './_strategy.js';
+
 const cookie = '__Host-sanko_owner';
 const lifetime = 30 * 60;
 const path = '/control-room';
@@ -21,7 +23,7 @@ function check(key, header, now) {
   if (!/^[0-9]{10}\.[0-9a-f]{48}\.[0-9a-f]{64}$/.test(raw)) return false;
   const [expires, nonce, mac] = raw.split('.');
   return Number(expires) > now && Number(expires) <= now + lifetime &&
-    equal(sign(key, expires + '.' + nonce), mac);
+    equal(sign(key, expires + '.' + nonce), mac) && Number(expires);
 }
 
 const logo = '<a class="brand" href="/"><svg viewBox="0 0 75 81" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M0 0H39L49 11V28H75V57H49V81H0Z M19 14H31V27H19Z"/></svg>SANKO</a>';
@@ -31,7 +33,8 @@ function page(title, main, authenticated = false) {
 <meta name="robots" content="noindex,nofollow,noarchive">
 <title>${title} · Sanko</title><link rel="icon" href="/favicon.svg">
 <link rel="stylesheet" href="/control-assets/room.css">
-<script src="/control-assets/room.js" defer></script></head>
+<script src="/control-assets/room.js" defer></script>
+${authenticated ? '<link rel="stylesheet" href="/control-assets/growth.css"><script type="module" src="/control-assets/growth.js"></script>' : ''}</head>
 <body class="${authenticated ? 'room' : 'entry'}">
 <header><div class="bar">${logo}${authenticated ?
     '<form method="post" action="/control-room"><input type="hidden" name="action" value="logout"><button class="outline">Sign out</button></form>' :
@@ -54,9 +57,10 @@ ${message ? '<p class="error" role="alert">' + message + '</p>' : ''}
 </form></main>`);
 }
 
-function room() {
-  return page('Control Room', `<main>
+function room(storageKey, remaining) {
+  return page('Control Room', `<main id="console">
 <div class="welcome"><div><div class="kicker">Owner workspace</div><h1>Control Room</h1></div><p>Website session · 30 minutes</p></div>
+<a class="growth-link" href="#growth"><div><div class="kicker">Founder tools</div><strong>Growth desk</strong><p>Launch tasks, partnerships, experiments and the ten-year plan</p></div><span>Open →</span></a>
 <div class="layout"><div>
 <section class="private">
 <div class="kicker">Private workspace</div><h2>Home server</h2>
@@ -81,6 +85,10 @@ ${[['approvals','Approvals'],['review','Flagged items'],['vault','Vault records'
 <aside><section><div class="kicker">Sanko.africa</div><h2>Public website</h2>
 <nav>${[['/','Homepage'],['/Meet-Sanko.pdf','Meet Sanko · PDF'],['/atlas/','Plant Atlas'],['/plants/','Plant names'],['/handbook/','Personal handbook'],['/practitioners/','Practitioner guide'],['/partners/','Partner brief'],['/research/','Research'],['/programmes/','Programmes'],['/journal/','Journal'],['/about/','Our story'],['/privacy/','Privacy']].map(([url,title]) => '<a href="' + url + '">' + title + ' <span>→</span></a>').join('')}</nav></section></aside>
 </div>
+</main>
+<main id="growthDesk" hidden data-seconds="${remaining}" data-key="${storageKey}">
+<script type="application/json" id="strategy">${JSON.stringify(strategy).replaceAll('<','\\u003c')}</script>
+<div id="desk"></div><dialog id="edit"></dialog><p role="status" id="saved" hidden></p>
 </main>`, true);
 }
 
@@ -97,7 +105,8 @@ export default function handler(req, res) {
   const enabled = process.env.SANKO_CONTROL_MODE === 'private' && key && key.length >= 16 && key.length <= 256;
   const now = Math.floor(Date.now()/1000);
   if (req.method === 'GET' || req.method === 'HEAD') {
-    if (enabled && check(key, req.headers.cookie, now)) return finish(200,room());
+    const expiry = enabled && check(key, req.headers.cookie, now);
+    if (expiry) return finish(200,room(sign(key, 'growth-storage-v1'), expiry - now));
     return finish(200,login(enabled ? '' : 'Sign-in is unavailable on this deployment.'));
   }
   if (req.method !== 'POST') return finish(405);
