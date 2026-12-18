@@ -7,6 +7,7 @@ const origin = 'https://www.sanko.africa';
 let handle;
 before(async () => {
   handle = (await import('../sanko-landing page/public/api/control.js')).default;
+  assert.equal((await import('../sanko-site/api/control.js')).default, handle);
   process.env.SANKO_CONTROL_PASSWORD = password;
   process.env.SANKO_CONTROL_MODE = 'private';
 });

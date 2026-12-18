@@ -23,6 +23,7 @@ module.exports = [
     ignores: [
       'node_modules/**',
       'sanko-landing page/**',
+      'sanko-site/dist/**',
       'data/**',
       'training/**',
       'evals/results/**',
@@ -137,5 +138,9 @@ module.exports = [
     rules: {
       'no-unused-expressions': 'off',
     },
+  },
+  {
+    files: ['sanko-site/**/*.js', 'sanko-site/**/*.mjs'],
+    languageOptions: { sourceType: 'module', globals: { ...globals.node } },
   },
 ];
