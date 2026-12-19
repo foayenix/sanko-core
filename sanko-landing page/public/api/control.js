@@ -43,7 +43,7 @@ function page(title, main, authenticated = false) {
 <script src="/control-assets/theme.js"></script>
 <link rel="stylesheet" href="/control-assets/room.css">
 <script src="/control-assets/room.js" defer></script>
-${authenticated ? '<link rel="stylesheet" href="/control-assets/growth.css"><link rel="stylesheet" href="/control-assets/library.css"><script type="module" src="/control-assets/growth.js"></script><script type="module" src="/control-assets/library.js"></script>' : ''}</head>
+${authenticated ? '<link rel="stylesheet" href="/control-assets/growth.css"><link rel="stylesheet" href="/control-assets/library.css"><script type="module" src="/control-assets/growth.js"></script><script type="module" src="/control-assets/library.js"></script><link rel="stylesheet" href="/control-assets/field.css"><script type="module" src="/control-assets/field.js"></script>' : ''}</head>
 <body class="${authenticated ? 'room' : 'entry'}">
 <header><div class="bar">${logo}${themes}${authenticated ?
     '<form method="post" action="/control-room"><input type="hidden" name="action" value="logout"><button class="outline">Sign out</button></form>' :
@@ -72,7 +72,8 @@ function room(storageKey, remaining) {
   return page('Control Room', `<main id="console">
 <div class="welcome"><div><div class="kicker">Owner workspace</div><h1>Control Room</h1></div><p>Website session · 30 minutes</p></div>
 <div class="desks"><a class="growth-link" href="#growth"><div><div class="kicker">Founder tools</div><strong>Growth desk</strong><p>Launch tasks, partnerships, experiments and the ten-year plan</p></div><span>Open →</span></a>
-<a class="growth-link library-link" href="#library"><div><div class="kicker">Company documents</div><strong>Sanko Library</strong><p>Review every suggestion, teach the Custodian and find originals</p></div><span>Open →</span></a></div>
+<a class="growth-link library-link" href="#library"><div><div class="kicker">Company documents</div><strong>Sanko Library</strong><p>Review every suggestion, teach the Custodian and find originals</p></div><span>Open →</span></a>
+<a class="growth-link field-link" href="#field"><div><div class="kicker">Field operations</div><strong>Sanko Field</strong><p>Rehearse a visit, check consent and review fictional records</p></div><span>Open →</span></a></div>
 <div class="layout"><div>
 <section class="private">
 <div class="kicker">Private workspace</div><h2>Home server</h2>
@@ -90,6 +91,7 @@ function room(storageKey, remaining) {
 <div class="tools">
 ${[['approvals','Approvals'],['review','Flagged items'],['vault','Vault records'],['transcripts','Readings'],['signups','Applications'],['quality','Bot quality'],['plants','Plant proposals'],['system','System health']].map(([id,label]) =>
     '<a data-local="/admin/#' + id + '" target="_blank" rel="noopener noreferrer">' + label + ' <span>↗</span></a>').join('')}
+<a data-local="/admin/field/" target="_blank" rel="noopener noreferrer">Field practice <span>↗</span></a>
 <a data-local="/admin/mail/" target="_blank" rel="noopener noreferrer">Company inbox <span>↗</span></a>
 <a data-local="/simulator" target="_blank" rel="noopener noreferrer">Bot simulator <span>↗</span></a></div>
 </section>
@@ -101,6 +103,7 @@ ${[['approvals','Approvals'],['review','Flagged items'],['vault','Vault records'
 <nav>${[['/','Homepage'],['/Meet-Sanko.pdf','Meet Sanko · PDF'],['/atlas/','Plant Atlas'],['/plants/','Plant names'],['/handbook/','Personal handbook'],['/practitioners/','Practitioner guide'],['/partners/','Partner brief'],['/research/','Research'],['/programmes/','Programmes'],['/journal/','Journal'],['/about/','Our story'],['/privacy/','Privacy']].map(([url,title]) => '<a href="' + url + '">' + title + ' <span>→</span></a>').join('')}</nav></section></aside>
 </div>
 </main>
+<main id="sanko-field" data-mode="demo" data-room hidden></main>
 <main id="library" hidden>
 <a class="back" href="#control">← Control Room</a>
 <div class="connection"><div><strong>Your private Library</strong><p id="destination"></p></div>

@@ -27,6 +27,7 @@ app.post('/webhook', express.json({ verify: (req, _res, buf) => { req.rawBody = 
 
 // Admin dashboard (PRD §6.4) — HTTP Basic Auth, read-only
 app.use('/admin', adminRouter);
+app.use('/field', require('./field/router').guestRoom());
 
 // Institutional dashboard (PRD §11) — public, aggregate counts only
 app.use('/dashboard', dashboardRouter);

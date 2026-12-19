@@ -50,6 +50,7 @@ function renderAdminPage({ approvals, counts, practitioners, formulations, flagg
       ${_navButton('quality', 'Quality', 'quality')}
       ${_navButton('system', 'System', 'pulse', false, failureCount)}
       ${_navButton('security', 'Security', 'shield')}
+      ${approvals && approvals.state !== 'restricted' ? '<a href="/admin/field/">Sanko Field ↗</a>' : ''}
       ${approvals && approvals.state !== 'restricted' ? '<a href="/admin/mail/">Company inbox ↗</a>' : ''}
       ${approvals && approvals.state !== 'restricted' ? '<a href="/admin/library/">Sanko Library ↗</a>' : ''}
       <a href="/evidence/">Evidence workbench ↗</a>

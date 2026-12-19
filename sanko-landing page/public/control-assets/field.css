@@ -1,0 +1,105 @@
+@font-face{font-family:FieldSerif;src:url(/fonts/lora-latin-400-italic.woff2) format('woff2');font-style:italic;font-display:swap}
+.field-link{background:#4b316e}
+@media(min-width:1030px){.desks:has(.field-link){grid-template-columns:repeat(3,1fr)}.desks .growth-link{padding:22px;align-items:flex-start;position:relative}.desks .growth-link span{position:absolute;top:22px;right:19px;font-size:13px}.desks .growth-link strong{display:block;margin:8px 0 3px}}
+@media(max-width:1029px){.field-link{grid-column:1/-1}}
+#sanko-field{padding:22px 0 70px;overflow-wrap:anywhere}
+#sanko-field :is(button,label,textarea){font-family:inherit}
+#sanko-field button{display:inline-flex;gap:9px;align-items:center;justify-content:center;background:transparent;color:var(--title);border:1px solid var(--panel);font-size:15px;line-height:1.3;font-weight:650;padding:13px 17px;min-height:44px;border-radius:8px}
+#sanko-field button:hover{background:var(--hover);border-color:var(--edge)}
+#sanko-field button.go{background:var(--lime);color:var(--navy);border-color:var(--navy);gap:23px}
+#sanko-field button.go:hover{background:#dfff89}
+#sanko-field .f-head,#sanko-field .f-utility,#sanko-field .f-tabs{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#sanko-field .f-head{margin:4px 0 25px}
+#sanko-field h1{color:var(--title);font-weight:760}
+#sanko-field em{font:italic 400 1em FieldSerif,Georgia,serif}
+#sanko-field .f-utility{font:12px Plex,monospace;color:var(--muted);flex-wrap:wrap}
+#sanko-field .f-utility a:hover{text-decoration:underline}
+#sanko-field .f-utility button,#sanko-field .f-quiet{font-size:13px;padding:5px;color:var(--muted);border:none}
+#sanko-field .f-utility span{margin-right:auto}
+#sanko-field .f-tabs{background:var(--paper);border:1px solid var(--panel);padding:5px;border-radius:14px;gap:2px}
+#sanko-field .f-tabs button{border-color:transparent;font-size:14px;padding:10px 16px}
+#sanko-field .f-tabs [aria-pressed=true]{background:var(--navy);color:var(--lime);border-color:#716dab}
+#sanko-field .f-layout{display:grid;grid-template-columns:minmax(340px,36%) 1fr;align-items:start;gap:28px}
+#sanko-field .f-card,#sanko-field .f-list{background:var(--paper);border:1px solid var(--panel);border-radius:16px;overflow:hidden}
+#sanko-field .f-card{scroll-margin-top:10px;min-width:0}
+#sanko-field .f-art{background:#fad39b url('./field.svg') center/cover;aspect-ratio:440/224;color:#1a184c;padding:6% 7%;border-radius:16px 16px 0 0}
+#sanko-field .f-art div{display:flex;gap:6px;align-items:center;font:13px Plex,monospace}
+#sanko-field .f-art b{font-size:31px;line-height:1.2;letter-spacing:-.04em}
+#sanko-field .f-list{border-top:0;border-radius:0 0 16px 16px;padding:20px 12px 12px}
+#sanko-field .f-label{font:12px/1.4 Plex,monospace;text-transform:uppercase;letter-spacing:.07em;color:var(--accent)}
+#sanko-field .f-list .f-label{margin:0 12px 13px}
+#sanko-field .f-list button{width:100%;justify-content:start;text-align:left;border-color:transparent;padding:14px 10px;gap:12px}
+#sanko-field .f-list button[aria-pressed=true]{background:var(--weekly);border-color:var(--positive)}
+#sanko-field .f-initial{display:grid;place-items:center;background:var(--navy);color:#fffdf6;border-radius:50%;height:39px;width:39px;font-size:14px;flex:none}
+#sanko-field .f-list small,#sanko-field .f-log small{font-size:12px;color:var(--muted);display:block;margin-top:4px;font-weight:500}
+#sanko-field .f-list .tag{margin:0 0 0 auto;font-weight:700;color:var(--positive);text-align:right}
+#sanko-field .tag:is(.returned,.review,.readback){color:var(--accent)}
+#sanko-field :is(.f-info,.f-soft){display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:1.5;color:var(--muted)}
+#sanko-field .f-info{padding:16px 7px 10px}
+#sanko-field svg{flex:none}
+#sanko-field .f-private{color:var(--title);font-size:14px;font-weight:650;padding:7px;text-decoration:underline}
+#sanko-field .f-steps{display:flex;gap:5px;padding:23px 6% 0;font-size:12px;color:var(--muted)}
+#sanko-field .f-steps span{flex:1;border-top:4px solid var(--track);padding-top:8px}
+#sanko-field .f-steps .done{border-color:var(--positive)}
+#sanko-field .f-steps .here{color:var(--title);border-color:var(--title);font-weight:750}
+#sanko-field .f-work,#sanko-field>.f-card{padding:5% 6%}
+#sanko-field>.f-card{max-width:540px;margin:8vh auto}
+#sanko-field h2{color:var(--title);font-size:clamp(29px,3vw,40px);line-height:1.14;margin:10px 0 14px;outline:none}
+#sanko-field p{line-height:1.52}
+#sanko-field .f-work p+p{margin-top:10px}
+#sanko-field dl{margin:21px 0;border-top:1px solid var(--line)}
+#sanko-field dl div{display:grid;grid-template-columns:37% 1fr;border-bottom:1px solid var(--line);padding:10px 0;font-size:15px;gap:7px}
+#sanko-field dt{color:var(--muted)}
+#sanko-field dd{margin:0;font-weight:650}
+#sanko-field del{color:var(--accent)}
+#sanko-field :is(.f-note,.f-warn){margin-top:19px;padding:15px 17px;background:var(--weekly);border-radius:9px;font-size:15px}
+#sanko-field .f-warn{background:var(--callout);color:var(--accent)}
+#sanko-field .f-work button,#sanko-field form button{margin:20px 10px 0 0}
+#sanko-field blockquote{font:italic 21px/1.5 FieldSerif,Georgia,serif;border-left:3px solid var(--positive);margin:24px 0;padding-left:21px;color:var(--title)}
+#sanko-field footer{font:12px/1.4 Plex,monospace;margin-top:10px;color:var(--muted)}
+#sanko-field fieldset{margin:20px 0;padding:0;border:0;min-width:0}
+#sanko-field legend{font-weight:650;margin-bottom:8px}
+#sanko-field fieldset label{display:inline-block;margin:0 7px 6px 0;position:relative;cursor:pointer}
+#sanko-field fieldset input{position:absolute;opacity:0;inset:0;cursor:pointer;height:100%;margin:0}
+#sanko-field fieldset span{display:block;padding:11px 15px;border-radius:7px;border:1px solid var(--edge);font-size:14px}
+#sanko-field fieldset input:checked+span{background:var(--navy);color:var(--lime)}
+#sanko-field fieldset input:focus-visible+span{outline:3px solid var(--focus)}
+#sanko-field details{padding-top:18px;border-top:1px solid var(--line);margin-top:22px}
+#sanko-field .f-log ol{padding:0 0 0 22px;margin-bottom:0}
+#sanko-field .f-log li{padding:5px;font-size:15px}
+#sanko-field .f-reason{margin-top:23px}
+#sanko-field .f-reason small{color:var(--muted);font-weight:400;margin-left:6px}
+#sanko-field textarea{background:var(--field);color:var(--ink);border:1px solid var(--edge);padding:12px;font-size:16px;width:100%;resize:vertical;display:block;border-radius:8px}
+#sanko-field .f-error:not(:empty){color:var(--error);margin-top:12px}
+@media(max-width:900px){
+ #sanko-field .f-head{flex-wrap:wrap}
+ #sanko-field .f-tabs button{padding:10px;font-size:13px}
+ #sanko-field .f-layout{gap:15px;grid-template-columns:305px 1fr}
+ #sanko-field .f-steps{font-size:10px;gap:2px}
+ #sanko-field .f-list button{padding:10px 6px;gap:7px}
+}
+@media(max-width:759px){
+ #sanko-field{padding-top:6px}
+ #sanko-field .f-layout{display:flex;flex-direction:column}
+ #sanko-field .f-layout>*{width:100%}
+ #sanko-field .f-head{margin:0 0 16px;gap:6px}
+ #sanko-field .f-tabs{width:100%;padding:3px}
+ #sanko-field .f-tabs button{flex:1;font-size:12px;padding:6px 1px;flex-direction:column;gap:4px}
+ #sanko-field .f-art{aspect-ratio:auto;height:96px;background-position:50% 58%;padding:13px 16px}
+ #sanko-field .f-art b{display:none}
+ #sanko-field .f-art div{background:#fff8d8;width:fit-content;border-radius:24px;padding:4px 10px;font-size:11px}
+ #sanko-field .f-list{display:flex;gap:4px;flex-wrap:wrap;padding:10px}
+ #sanko-field .f-list .f-label{width:100%;font-size:10px;margin:0 3px 2px}
+ #sanko-field .f-list button{flex:1;display:block;padding:7px;font-size:14px;background:var(--sand)}
+ #sanko-field .f-list .tag{margin:4px 0 0;text-align:left}
+ #sanko-field .f-initial,#sanko-field .f-info{display:none}
+ #sanko-field .f-utility{font-size:10px;gap:1px}
+ #sanko-field .f-utility button{font-size:11px}
+ #sanko-field .f-steps{padding:15px 5% 0;font-size:clamp(8px,2.45vw,11px)}
+ #sanko-field .f-work{padding:21px 5%}
+ #sanko-field dl div{font-size:14px}
+ #sanko-field .f-work button{margin:14px 0 0;width:100%}
+ #sanko-field .f-private{display:inline-block;padding-bottom:0}
+}
+
+@media(max-width:700px){.themes label>span>span:only-child{display:block;font-size:10px}.themes label>span:has(>span:only-child){width:45px;padding:4px}}

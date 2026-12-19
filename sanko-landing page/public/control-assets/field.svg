@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 224" fill="none">
+<defs>
+ <g id="tree"><path fill="#16283a" d="M-3 1l1-27-13-16 13 11 1-12 3 14 14-11L3-25 4 0z"/><path fill="#184b3f" d="M-37-38q-4-10 13-12 8-16 31-8 18-3 21 9 19 6 5 14-14 8-32 1-23 8-38-4z"/><path fill="#628840" d="M-36-41q1-8 12-9 8-16 31-8 20-2 21 11-14-9-35 1-10-4-29 5"/></g>
+ <g id="hut"><path fill="#fff0bf" d="M0 0h41v24H0z"/><path fill="#b45e37" d="M25 0h16v24H25z"/><path fill="#272046" d="M5 12h7v12H5zm11-2h5v5h-5z"/><path fill="#ed8043" d="M-4 3l9-15h27L41 3z"/><path fill="#863b31" d="M24 3l8-15L45 3z"/></g>
+ <path id="leaf" d="M0 0Q-5-42-38-65Q-37-23 0 0"/>
+</defs>
+<path fill="#fad39b" d="M0 0h440v224H0z"/><circle cx="321" cy="65" r="42" fill="#fff8c9"/>
+<path stroke="#463235" stroke-width="2.2" d="M224 54q7 0 10 5 4-7 10-7m-2-11q5 0 7 4 3-5 8-5m6 21q4-1 7 3 1-4 6-5"/>
+<path fill="#de8c56" d="M0 99Q63 64 143 89T280 90Q369 47 440 79v145H0z"/>
+<path fill="#a8b05b" d="M0 110Q69 74 173 114Q240 142 332 106T440 87v137H0z"/>
+<path fill="#57804e" d="M0 131Q115 96 244 135Q320 105 440 106v118H0z"/>
+<use href="#tree" transform="translate(284 137) scale(.6)"/><use href="#tree" transform="translate(364 133) scale(.42)"/>
+<use href="#hut" transform="translate(235 117) scale(.7)"/><use href="#hut" transform="translate(304 108) scale(.92)"/><use href="#hut" transform="translate(277 124) scale(.8)"/>
+<path fill="#ced966" d="M0 160Q161 115 302 143Q357 159 440 138v86H0z"/>
+<path fill="#e78849" d="M230 224Q130 189 239 165Q313 150 272 138Q347 151 273 171Q197 190 349 224z"/>
+<path fill="#28704b" d="M0 141Q83 125 234 162Q119 166 74 224H0zm440-20q-56 9-133 49 100-5 133 50z"/>
+<use href="#tree" transform="translate(109 170) scale(.92)"/><use href="#tree" transform="translate(46 168) scale(1.34)"/>
+<path fill="#123e39" d="M0 159q61-4 183 65H0zm440-2q-69 15-91 67h91z"/>
+<g fill="#14233b"><use href="#leaf" transform="translate(80 234) scale(1.7 .9)"/><use href="#leaf" transform="translate(60 236) scale(.56 1.2)"/><use href="#leaf" transform="translate(51 237) scale(-1 .74)"/><use href="#leaf" transform="translate(394 237) scale(-1.21 1.3)"/><use href="#leaf" transform="translate(400 234) scale(.51 1)"/><use href="#leaf" transform="translate(406 237) scale(1.4 .84)"/></g>
+</svg>
