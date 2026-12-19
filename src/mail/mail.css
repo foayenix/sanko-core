@@ -1,0 +1,24 @@
+main{padding:26px 0 60px}
+.back{font-weight:650;font-size:14px;color:var(--muted)}
+.welcome{margin-top:26px}
+.mailbox{display:grid;grid-template-columns:minmax(260px,2fr) minmax(0,3fr);gap:20px;align-items:start}
+.mailbox section,dialog{overflow-wrap:anywhere;min-width:0;padding:clamp(18px,2.5vw,32px)}
+#messages{margin:8px 0 20px;max-height:65vh;overflow-y:auto}
+#messages button{display:block;text-align:left;background:none;border:0;border-top:1px solid var(--line);width:100%;padding:16px 12px}
+#messages button:hover,#messages [aria-current=true]{background:var(--hover)}
+#messages [aria-current=true]{box-shadow:inset 3px 0 var(--accent)}
+#messages button:focus-visible{outline-offset:-3px}
+small,strong{display:block}
+small,#count{color:var(--muted);font-size:14px}
+strong{margin:4px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#reader{scroll-margin-top:12px}
+#reader:focus{outline:none}
+.body{white-space:pre-wrap;line-height:1.6;margin:20px 0;padding:18px 0;border-block:1px solid var(--line);max-height:50vh;overflow:auto}
+textarea,select{display:block;width:100%;font:inherit;color:inherit;background:var(--field);border:1px solid var(--edge);padding:12px;margin:6px 0 18px;font-weight:400}
+textarea{min-height:146px;resize:vertical}
+dialog{background:var(--paper);color:var(--ink);border:1px solid var(--outline);width:min(92%,600px);max-height:90vh}
+dialog::backdrop{background:#10112799}
+dialog .primary{margin:0}
+button:disabled{opacity:.55;cursor:wait}
+@media(max-width:760px){.mailbox{grid-template-columns:1fr}#messages{max-height:38vh}.welcome button{margin-top:12px}}

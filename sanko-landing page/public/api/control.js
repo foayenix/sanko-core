@@ -90,6 +90,7 @@ function room(storageKey, remaining) {
 <div class="tools">
 ${[['approvals','Approvals'],['review','Flagged items'],['vault','Vault records'],['transcripts','Readings'],['signups','Applications'],['quality','Bot quality'],['plants','Plant proposals'],['system','System health']].map(([id,label]) =>
     '<a data-local="/admin/#' + id + '" target="_blank" rel="noopener noreferrer">' + label + ' <span>↗</span></a>').join('')}
+<a data-local="/admin/mail/" target="_blank" rel="noopener noreferrer">Company inbox <span>↗</span></a>
 <a data-local="/simulator" target="_blank" rel="noopener noreferrer">Bot simulator <span>↗</span></a></div>
 </section>
 <section class="atlas"><div class="kicker">Published sources</div><h2>Atlas overview</h2>

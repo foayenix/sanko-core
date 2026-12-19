@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Company inbox · Sanko</title>
+<script src="theme.js"></script><link rel="stylesheet" href="room.css"><link rel="stylesheet" href="mail.css">
+<script defer src="inbox.js"></script></head>
+<body><header><div class="bar">
+<a href="/admin/" class="brand">SANKO</a>
+<div class="themes" role="radiogroup" aria-label="Appearance" hidden>
+<label><input type="radio" name="theme" value="light"><span>Light</span></label>
+<label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+<label><input type="radio" name="theme" value="system"><span>System</span></label>
+</div></div></header>
+<main><a class="back" href="/admin/">← Control Room</a>
+<div class="welcome"><div><div class="kicker">Private · Owner only</div><h1>Company inbox</h1>
+<p>felix@sanko.africa &nbsp; / &nbsp; hello@sanko.africa</p></div><button class="outline" id="refresh">Refresh inbox</button></div>
+<div class="mailbox">
+<section id="left"><div class="row"><h2>Incoming</h2><span id="count"></span></div>
+<div id="messages" aria-live="polite">Opening mailbox…</div>
+<div class="row"><button id="newer" class="outline" hidden>Newer</button><button id="older" class="outline" hidden>Older</button></div>
+</section>
+<section id="reader" tabindex="-1" aria-label="Read and reply"><div id="letter"><div class="kicker">Correspondence</div>
+<h2>Read and reply here</h2><p>Choose a message to check the sender and write your reply. You’ll review the exact email before it leaves Sanko.</p></div>
+<p role="status" id="notice"></p></section>
+</div></main>
+<dialog id="preview" aria-labelledby="reviewHeading"><div class="kicker">Final check</div><h2 id="reviewHeading">Review your reply</h2>
+<div id="envelope"></div><div class="row"><button id="edit" class="outline">Keep editing</button>
+<button id="send" class="primary">Approve and send</button></div></dialog>
+</body></html>

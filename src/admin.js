@@ -110,6 +110,7 @@ function guard(req, res, next) {
   next();
 }
 
+router.use('/mail', require('./mail/router').mail(auth));
 ownerReview.install(router, auth, json, guard);
 const REVIEWABLE_FIELDS = ownerReview.fields;
 
