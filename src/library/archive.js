@@ -82,7 +82,8 @@ function archive(api, directory, model) {
       for (const row of [...rows.values()]) {
         if (row.state!=='reading'||active.has(row.id)) continue;
         try { await once(row.id,()=>processOne(row)); }
-        catch {
+        catch (err) {
+          console.warn('Library processing paused',err.name,['Unmanaged record','Version changed','Filing was not confirmed'].includes(err.message)?err.message:'');
           const failures=(row.failures||0)+1;
           if (rows.get(row.id)===row) commit({...row,failures,state:failures>=5?'stalled':'reading',
             reason:'Could not verify the Paperless file. Check the connection or version.'});

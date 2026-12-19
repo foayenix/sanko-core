@@ -15,7 +15,13 @@ function paperless(base, token) {
       body=JSON.stringify(body);
     }
     const res = await fetch(url.origin+'/api/'+path,{ method, headers, body, signal:AbortSignal.timeout(45000), redirect:'error' });
-    if (!res.ok) throw Error('Paperless request failed');
+    if (!res.ok) {
+      const fieldErrors=await res.json().catch(()=>null);
+      const fields=Object.keys(fieldErrors||{}).filter(k=>['name','color','match','document','matching_algorithm','tags','title','owner','detail','non_field_errors'].includes(k));
+      const route=path.split('?')[0].replace(/[0-9]+/g,'id');
+      console.warn('Library request failed',method,route,res.status,fields.join(','));
+      throw Error('Paperless request failed');
+    }
     if (!path.includes('/download/')) return res.json();
     const chunks=[];
     let size=0;
@@ -30,7 +36,7 @@ function paperless(base, token) {
     const name='Sanko · '+label;
     const response=await api('tags/?name__iexact='+encodeURIComponent(name)+'&page_size=100');
     const found=response.results.find(t=>t.name===name);
-    const x=found || await api('tags/','POST',{ name, matching_algorithm:0 });
+    const x=found || await api('tags/','POST',{ name, color:'#423c91', match:'', matching_algorithm:0 });
     if (!Number.isSafeInteger(x.id)) throw Error('Missing label');
     return x.id;
   }

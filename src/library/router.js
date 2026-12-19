@@ -90,6 +90,7 @@ function library(auth, store=configured(), standalone=false) {
     res.attachment(file.name).type('application/octet-stream').send(file.bytes);
   });
   r.use((err,req,res,_next)=>{
+    console.warn('Library operation unavailable',err.name,['Invalid task','Missing label','Busy','Version changed'].includes(err.message)?err.message:'');
     if (err.status===413) return res.status(413).json({error:'The file is too large.'});
     res.status(503).json({error:'Could not confirm the operation. Check Paperless before retrying.'});
   });
