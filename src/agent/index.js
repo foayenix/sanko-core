@@ -229,7 +229,7 @@ async function runAgent(options) {
     const safeContent = response.content.filter(block => {
       if (proposing && block.type === 'text') return false;
       if (block.type !== 'text') return true;
-      if (/\b(?:saved|updated)\s+(?:as\s+)?\**FM-\d+|\b(?:approve|return)\s+[a-f0-9]{10}\b/i.test(block.text)) {
+      if (/\b(?:saved|updated)\s+(?:as\s+)?\**FM-\d+|\b(?:approve|return|use local)\s+[a-f0-9]{10}\b/i.test(block.text)) {
         signals.add('receipt');
         return false;
       }

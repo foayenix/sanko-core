@@ -63,7 +63,11 @@ async function snapshot(name, input, ctx) {
     details.region = p.region ?? null;
   }
   const plants = name === 'save_specimen' ? [{ local_name: input.local_name }] : input.plants;
-  if (plants) details.index = plants.map(resolveBotanical);
+  if (plants) {
+    details.language ??= p.preferred_language ?? null;
+    details.region = p.region ?? null;
+    details.index = plants.map(plant => resolveBotanical(plant,ctx.localOnly));
+  }
   return { before, details };
 }
 
@@ -96,16 +100,17 @@ async function stage(name, input, ctx, options) {
   if (details.region) lines.push('Region · ' + readable(details.region));
   if (details.media) lines.push('Attached source · ' + details.media);
   if (details.terms) lines.push(governance.currentTerms().summary);
-  for (const plant of details.index || []) lines.push('Index suggestion only · ' + readable(plant.local_name) +
+  if (ctx.localOnly) lines.push('Local names only · all botanical matches will be left blank in this record.');
+  else for (const plant of details.index || []) lines.push('Index suggestion only · ' + readable(plant.local_name) +
     ' → ' + (plant.botanical || 'unresolved, keep the original name'));
   const preview = lines.join('\n');
   if (preview.length > 3700) return blocked('Too long for one review. Split the entry into smaller parts. Nothing saved.');
   const code = randomBytes(5).toString('hex').toUpperCase();
   let lessons;
-  try { lessons = await call(options,'stage',code,{ name,input,state,topic, spoken:name === 'save_specimen' ? ctx.currentUserText : null }); }
+  try { lessons = await call(options,'stage',code,{ name,input,state,topic,localOnly:ctx.localOnly === true, spoken:name === 'save_specimen' ? ctx.currentUserText : null }); }
   catch { return {ok:false, unavailable:true}; }
   if (!Array.isArray(lessons)) return {ok:false, unavailable:true};
-  return { ok: false, pending: true, preview, code, lessons, topic: Boolean(topic) };
+  return { ok: false, pending: true, preview, code, lessons, topic: Boolean(topic), matched:details.index?.some(p => p.botanical) };
 }
 
 async function present(options, pending, toolCalls) {
@@ -118,8 +123,10 @@ async function present(options, pending, toolCalls) {
   if (lessons.length) await send('Your earlier decisions for these names. Check whether they apply here.\n' + lessons.map(readable).join('\n'));
   await send(preview);
   const choices = ['Approve '+code, 'Return '+code];
+  if (pending.matched) choices.push('Use local '+code);
   await send('Nothing applied. Choose within 10 minutes or send a correction to replace this draft.\n' +
-    choices.join('\n') + (topic ? '\nTo remember why, type the command followed by | and your reason. Leave out personal details.' : ''),choices);
+    choices.join('\n') + (pending.matched ? '\nUse local prepares a new draft without any botanical matches.' : '') +
+    (topic ? '\nTo remember why, type the command followed by | and your reason. Leave out personal details.' : ''),choices);
   return { replies, toolCalls, stopped:'review' };
 }
 
@@ -128,13 +135,13 @@ async function receive(options) {
   const blocks = typeof content === 'string' ? [{ type:'text', text:content }] : content;
   const direct = allowShortcuts !== false && !sourceMediaIds?.length && blocks.length === 1 && blocks[0].type === 'text';
   const text = direct ? blocks[0].text.trim() : '';
-  const match = /^(approve|return)\s+([a-f0-9]{10})(?: +\| +([^\r\n]+))?$/i.exec(text);
+  const match = /^(approve|return|use local)\s+([a-f0-9]{10})(?: +\| +([^\r\n]+))?$/i.exec(text);
   async function answer(message,toolCalls = [],stopped = 'review') {
     await send(message,[]);
     return { replies:[{text:message,choices:[]}],toolCalls,stopped };
   }
   if (!match) {
-    if (/^(approve|return)\s+[a-f0-9]{6,}/i.test(text)) return answer('Check the review code and send it on its own.');
+    if (/^(approve|return|use local)\s+[a-f0-9]{6,}/i.test(text)) return answer('Check the review code and send it on its own.');
     if (options.typedMessage !== false && text.toUpperCase() === DELETE_CONFIRMATION) {
       const result = await executeTool('delete_account',{confirmation:DELETE_CONFIRMATION},{practitioner,currentUserText:text});
       return result.account_deleted ? answer('Your Sanko account, records, conversation history, and archived media have been permanently deleted.',
@@ -149,14 +156,21 @@ async function receive(options) {
   const draft = await call(options,decision,match[2].toUpperCase(),null,reason);
   if (!draft) return answer('No matching open review here. Request a fresh draft.');
   const { name,input,state } = draft;
-  if (decision === 'returned') return answer('Returned without applying. Tell me what to correct for a new review.');
+  const revise = match[1].toLowerCase() === 'use local';
+  if (decision === 'returned' && !revise) return answer('Returned without applying. Tell me what to correct for a new review.');
   if (!Object.hasOwn(actions,name) || !selectTools().some(t => t.name === name)) return answer(changed);
   const ctx = { practitioner, inboundMessageKey:options.inboundMessageKey, currentUserText:draft.spoken || '',
     readRecords:new Set([input.short_code?.toUpperCase()]), sendPatientConsent:options.sendPatientConsent,
-    reviewed:state };
+    reviewed:state, localOnly:draft.localOnly === true };
   // A photo attached in the proposal turn can be used only while still current.
   if (state.details.media && practitioner.pending_source_media_id !== state.details.media) return answer(changed);
   if (!isDeepStrictEqual(state,await snapshot(name,input,ctx))) return answer(changed);
+  if (revise) {
+    if (!state.details.index?.some(p => p.botanical)) return answer('No match to remove. Request a fresh review.');
+    const revision = await stage(name,input,{...ctx,localOnly:true},options);
+    if (!revision.pending) return answer('Could not prepare the revision. Nothing applied.');
+    return present(options,revision,[]);
+  }
   const result = await executeTool(name,input,ctx);
   let receipt = 'Could not confirm completion. Check the original before trying again.';
   if (result.ok) {
@@ -166,6 +180,7 @@ async function receive(options) {
       const action = name.startsWith('update_') ? 'Updated' : result.already_recorded ? 'Already recorded' : 'Saved';
       receipt = action + (result.short_code ? ' *'+result.short_code+'*' : '') + '.';
       if (name === 'create_patient') receipt += ' Invitation sent. Tracking waits for patient consent.';
+      if (ctx.localOnly) receipt += result.already_recorded ? ' The existing specimen is unchanged.' : ' Botanical identification left open.';
       if (name === 'save_specimen') receipt += ' The photo alone cannot confirm a botanical identity.';
       if (name === 'save_formulation') receipt += ' Send /recent to check your Vault.';
       if (name === 'set_profile' && !result.registered) receipt += ' Where do you practise?';

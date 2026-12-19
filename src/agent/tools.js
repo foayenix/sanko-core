@@ -459,14 +459,14 @@ const EXECUTORS = {
     return { ok: true, accepted: false, note: 'Recorded. Nothing changes for them and it will not be raised again.' };
   },
 
-  async save_formulation(input, { practitioner, sourceMediaId = null }) {
+  async save_formulation(input, { practitioner, sourceMediaId = null, localOnly = false }) {
     // Botanical names are resolved here, from the index, or not at all — the
     // same rule save_specimen has always had. Before this the model supplied
     // them from a copy of the index pasted into its prompt, which asked it to
     // recall 442 mappings from context and write the answer into a permanent
     // record. A name it half-remembered was indistinguishable, in the stored
     // row, from one it read correctly.
-    const plants = input.plants.map(resolveBotanical);
+    const plants = input.plants.map(p => resolveBotanical(p,localOnly));
     const pendingIsFresh = practitioner.pending_source_media_id &&
       practitioner.pending_source_media_at &&
       Date.now() - new Date(practitioner.pending_source_media_at).getTime() <= 24 * 60 * 60 * 1000;
@@ -587,7 +587,7 @@ const EXECUTORS = {
     };
   },
 
-  async update_formulation(input, { practitioner, readRecords, reviewed }) {
+  async update_formulation(input, { practitioner, readRecords, reviewed, localOnly = false }) {
     const row = await db.getFormulationByShortCode(input.short_code, practitioner.id);
     if (!row) return { ok: false, error: `No formulation ${input.short_code} in this Vault.` };
 
@@ -627,7 +627,7 @@ const EXECUTORS = {
     // input.plants through unchanged would strip the botanical names off a
     // record every time a practitioner corrected a quantity, because the model
     // no longer supplies them.
-    if (input.plants !== undefined) input.plants = input.plants.map(resolveBotanical);
+    if (input.plants !== undefined) input.plants = input.plants.map(p => resolveBotanical(p,localOnly));
     if (reviewed) {
       const after = Object.fromEntries(FIELDS.filter(k => input[k] !== undefined).map(k => [k,input[k]]));
       const ok = await db.applyReviewedEdit(practitioner.id,reviewed.details.record,reviewed.before,after,
@@ -902,7 +902,7 @@ const EXECUTORS = {
   //      carries, and it stays null when that index cannot place the name. A
   //      null binomial is a question for a reviewer. A guessed one is a lie with
   //      a species name on it.
-  async save_specimen(input, { practitioner, sourceMediaId = null, currentUserText = '' }) {
+  async save_specimen(input, { practitioner, sourceMediaId = null, currentUserText = '', localOnly = false }) {
     const pendingIsFresh = practitioner.pending_source_media_id &&
       practitioner.pending_source_media_at &&
       Date.now() - new Date(practitioner.pending_source_media_at).getTime() <= 24 * 60 * 60 * 1000;
@@ -929,7 +929,7 @@ const EXECUTORS = {
     const local_name = input.local_name.trim();
     const normalised = plantLookup.normalizeLocalName(local_name);
     // Resolved in code, from the index, or not at all.
-    const entry = plantLookup.lookup(local_name);
+    const entry = localOnly ? null : plantLookup.lookup(local_name);
     const botanical = entry?.botanical ?? null;
 
     const specimen = await db.saveSpecimen({
@@ -980,12 +980,12 @@ const EXECUTORS = {
       botanical,
       common_english: entry?.common_english ?? null,
       already_recorded: specimen.duplicate === true,
-      identification: botanical
+      identification: localOnly ? 'withheld' : botanical
         ? 'matched'
         : entry
           ? 'ambiguous'
           : 'unknown',
-      note: botanical
+      note: localOnly ? 'Local name retained. Botanical identification left open for review.' : botanical
         ? `Recorded. Sanko's index maps "${local_name}" to ${botanical}. That mapping comes from published sources, not from the photo — say it as what the name usually means, not as what this plant is.`
         : entry
           ? `Recorded. "${local_name}" is a name used for more than one plant, so Sanko cannot say which this is and neither can you. Thank them; do not pick a species.`
@@ -1092,8 +1092,8 @@ function selectTools(profile = process.env.AGENT_TOOLS ?? 'vault') {
 // Everything botanical comes from here, so `botanical_source` is either
 // 'plant_index' or nothing at all; there is no path that writes a binomial the
 // index did not supply.
-function resolveBotanical(plant) {
-  const entry = plantLookup.lookup(plant.local_name);
+function resolveBotanical(plant, localOnly = false) {
+  const entry = localOnly ? null : plantLookup.lookup(plant.local_name);
   const botanical = entry?.botanical ?? null;
   return {
     ...plant,

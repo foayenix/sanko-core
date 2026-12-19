@@ -135,3 +135,24 @@ test('an invitation shows the final destination and needs practitioner approval 
   assert.equal(sent.length,1);
   assert.equal(store.patients[0].consent_status,'pending');
 });
+test('withholding an index match requires a fresh review and preserves the local spelling',async t=>{
+  const {turn,draft,store}=setup(t);
+  const original=await draft('abeere');
+  const [old,,local]=buttons(original);
+  assert.match(local,/^Use local /);
+  assert.ok(local.length<=20);
+  const revised=await turn(local+' | Different plant here');
+  assert.match(revised.replies.at(-2).text,/Local names only/);
+  assert.doesNotMatch(revised.replies.at(-2).text,/Hunteria/);
+  assert.equal(buttons(revised).length,2);
+  await turn(old);
+  assert.equal(store.formulations.length,0);
+  await turn(buttons(revised)[0]);
+  const [plant]=store.formulations[0].plants;
+  assert.equal(plant.local_name,'abeere');
+  assert.equal(plant.botanical,null);
+  assert.equal(plant.botanical_source,null);
+  const next=await draft('abeere');
+  assert.match(next.replies[0].text,/Different plant here/);
+  assert.equal(store.formulations.length,1);
+});
