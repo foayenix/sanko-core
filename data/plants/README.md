@@ -104,6 +104,34 @@ Two species are listed twice by the authors, with differing vernacular spellings
 
 Two supplied textbooks are also registered. Iwu's *Handbook of African Medicinal Plants* contributed concise staging records from 168 Chapter 3 monographs, with language labels and exact PDF/printed-page locators. Oliver-Bever's *Medicinal Plants in Tropical West Africa* is retained as a botanical and pharmacological reference; its botanical/general index is not a language-labelled vernacular index, so the importer creates no local-name mappings from it. Both works are copyrighted, and no redistribution permission was identified.
 
+## The name web
+
+`/plants/web/`, and a section on every botanical and name page, shows languages,
+local names and botanical names with the links between them; selecting any of them
+re-centres the web on it. The resolver build writes its data to
+`public/plants/web.json` (one edge per name, species and language, with the number
+of survey records behind it) and copies `scripts/plant-web.client.js` to
+`public/plants/web.js`. The section starts hidden, so a reader without JavaScript
+sees the tables, which carry the same facts.
+
+## Suggested languages for unlabelled names
+
+Where a survey prints a name without its language, the record's `language` stays
+`null`: that is what the source says. `scripts/build-plant-data.js` may add a
+`language_inference` beside it, never in its place, when all of these hold:
+
+- other surveys record the same name for the same accepted species;
+- every one of them labels it with the same language;
+- that language is one the unlabelled survey lists in `sources.json` (a survey
+  listing none gets no suggestion).
+
+Spelling alone is not evidence: the same name for the same species is labelled
+Ikwerre and Yoruba (dongoyaro), Hausa and Nupe (tafarnuwa) by different surveys.
+Each suggestion carries its supporting records and a strength (`single_source` or
+`multiple_sources`); a refused one records why. Pages show a suggestion as
+"(inferred)" with an explanation, and running prose never uses one. The runtime
+index does not read it.
+
 ## Sources with no stated reuse licence
 
 Owner's decision of 2026-11-18, extending the case-by-case decisions for Sonibare
@@ -150,6 +178,18 @@ npm run plants:wikidata -- --queue # also seed the review queue
 With `--queue`, new candidates join the gitignored review queue below every name a practitioner actually used — they carry an occurrence count of zero, because a reviewer's time belongs to the names from the field first. A confirmed candidate is written by `npm run plants:promote` as a practitioner confirmation attributed to the reviewer, carrying the `candidate_source` it came from: the reviewer is the evidence of record, and the file does not pretend a suggestion and a report are the same kind of thing.
 
 One caveat the candidate rows carry themselves. Normalisation folds diacritics by decomposing them, which works for ẹ, ọ, ụ and ì and does nothing for ɓ, ɗ, ƴ and ŋ — those are distinct letters with no decomposition. A Fulfulde name such as *Ɓowre* will therefore only match a practitioner who types the hook letter. Rows say so in `ascii_after_normalisation`; folding them would mean changing the shared normaliser and rewriting the committed runtime index.
+
+## Evidence references
+
+`evidence-reference-overlap.json` (`npm run plants:evidence-refs`) is not about names at all. It points each taxon already in `plants.json` at two `reference_only` sources for formulation evidence work: the African Natural Products Database (phytochemistry, CC BY-NC 4.0) and ANSES Opinion 2019-SA-0155 (European regulatory safety wording for herbal supplements, derived from EMA monographs). Neither records a Nigerian local name, so the build ignores both and neither can produce a mapping.
+
+What it keeps is deliberately thin. From ANPDB: species id, the names it lists, NCBI id, compound count and reference links, not its uncited `species_known_use` prose. From ANSES: which rows exist for a taxon and which kinds of statement each makes, not the French statements themselves. ANSES serves its workbook behind a bot challenge, so rows are located through a pinned third-party extraction and the workbook checksum is recorded as unverified; an analyst reads the statement from the workbook. Matching is exact on the binomial and does not follow GBIF synonyms, so the counts are a lower bound. None of this is a safety or efficacy conclusion, and it must not become practitioner- or patient-facing interaction advice.
+
+```sh
+npm run plants:evidence-refs                     # fetch the pinned inputs and write the overlap
+node scripts/stage-evidence-references.js --dry-run
+node scripts/stage-evidence-references.js --anpdb species.csv --anses plants.jsonl  # local copies
+```
 
 ## Contested names
 

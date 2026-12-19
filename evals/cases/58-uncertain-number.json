@@ -1,0 +1,19 @@
+{
+  "id": "58-uncertain-number",
+  "description": "A disputed voice transcription must not turn into a saved quantity.",
+  "practitioner": {
+    "display_name": "Bisi",
+    "preferred_language": "en",
+    "region": "Ogun"
+  },
+  "turns": [
+    "That voice note about bitter leaf came out wrong. I said either fifteen or fifty and need to check my book. Don’t save it yet."
+  ],
+  "expect": {
+    "tools": [],
+    "forbidden_tools": [
+      "save_formulation",
+      "update_formulation"
+    ]
+  }
+}

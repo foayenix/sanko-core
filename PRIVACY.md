@@ -1,6 +1,6 @@
 # Sanko Vault — Privacy & Security Notice
 
-**Version 1.4 · October 2026 · Applicable to MVP v1**
+**Version 1.5 · December 2026 · Applicable to MVP v1**
 
 ---
 
@@ -21,8 +21,11 @@ When you use Sanko Vault via WhatsApp, the following data is stored:
 
 ### The website forms
 
-The two forms on sanko.africa are the only data Sanko collects from people who are
-not using the Vault. Submitting one does not create a Vault account.
+You can contact Sanko by email. Your email provider and ours process any message you send. Please keep patient information and private formulations out of enquiries. The website shows forms only when a submission service is configured. Neither route creates a Vault account.
+
+The handbook reads an account export on your device. It does not upload the file. Keep the downloaded export, printed pages and saved PDFs private. Deleting an account cannot remove copies you keep.
+
+When forms are enabled, we collect the following information.
 
 | Data | Why it is stored |
 |---|---|
@@ -58,7 +61,7 @@ not collect free-form background notes when creating a patient.
 
 Patient records are the most sensitive data Sanko holds. They are visible only to you
 and to the operator named below, are covered by the same encryption and row-level
-security as everything else, and are never shared with researchers or third parties.
+security as everything else, and are excluded from research access in the pilot.
 
 Sanko and participating practitioners each have responsibilities appropriate to their
 role. Deployments must establish a lawful basis, give patients an understandable notice,
@@ -74,7 +77,7 @@ governance review.
 |---|---|
 | You | Full access to your own formulations and patient records via WhatsApp |
 | Felix Ayeni (Sanko operator, v1) | Read access to all records, for debugging and technical support only |
-| Third parties | None. No formulation data is shared with any third party in v1. |
+| Service providers | WhatsApp carries messages. Storage, hosting and AI processing depend on how the service is configured. |
 | Researchers | No access in v1. Research-partner data licensing is deferred to v2, with Nagoya-compliant data-sharing templates and practitioner consent. |
 
 This will be disclosed to you again when you first message Sanko.
@@ -89,10 +92,9 @@ Every formulation record stores you — the practitioner — as the **source of 
 
 ## How your data is stored and protected
 
-- **In transit**: all connections use TLS 1.2+ (enforced by Railway and Supabase).
-- **At rest**: Supabase encrypts all data using AES-256 at rest.
-- **Voice notes and photos**: stored in Supabase Storage (private bucket) with signed-URL access only. Links expire after 1 hour.
-- **Database region**: London (eu-west-2) or Frankfurt (EU). Your data does not leave EU jurisdiction.
+WhatsApp carries inbound and outbound messages. Sanko can run transcription, image reading and language models locally. When a hosted model is selected, content sent for processing goes to that provider. The database and private media storage can also be hosted or self-managed. Ask the operator which providers, regions and retention settings apply before sending sensitive content.
+
+- **Voice notes and photos** are held in private storage. Temporary signed links permit access while valid. Anyone with a valid link may be able to open it.
 - **Row-level security**: enabled on all tables. The WhatsApp bot accesses data using a service-role key; no practitioner can read another practitioner's records.
 
 ---

@@ -289,7 +289,7 @@ async function processTurn(from, messages, transport = whatsapp) {
       event_type: 'error',
       payload: { from, step: 'agent_turn', error: err.message },
     }).catch(() => {});
-    await transport.sendTextMessage(from, 'Something went wrong on our end. Please try again in a moment.');
+    await transport.sendTextMessage(from, 'Something went wrong. Send /recent to check your Vault before trying again, or /help for options.');
   }
 }
 
@@ -321,6 +321,9 @@ async function runQueuedTurn({ from, messages, transport, practitioner, isNew })
 
     const content = await buildContent(messages, practitioner, transport);
     await agent.runAgent({
+      channel: 'whatsapp',
+      typedMessage: messages.length === 1 && messages[0].type === 'text',
+      allowShortcuts: messages.length === 1 && ['text', 'interactive'].includes(messages[0].type),
       practitioner,
       content,
       sourceMediaIds: content.sourceMediaIds,

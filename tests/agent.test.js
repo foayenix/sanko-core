@@ -301,10 +301,9 @@ describe('recordsRead', () => {
   it('finds a record read in an earlier turn, so the gate survives the confirmation', () => {
     const codes = recordsRead([
       { role: 'user', content: [{ type: 'text', text: 'change the dosage on FM-00001' }] },
-      { role: 'assistant', content: [{ type: 'tool_use', name: 'get_formulation', input: { short_code: 'FM-00001' } }] },
-      { role: 'user', content: [{ type: 'tool_result', content: '{}' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'read1', name: 'get_formulation', input: { short_code: 'FM-00001' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'read1', content: JSON.stringify({ ok: true, short_code: 'FM-00001' }) }] },
       { role: 'assistant', content: [{ type: 'text', text: 'It says one cup twice daily. Change it?' }] },
-      { role: 'user', content: [{ type: 'text', text: 'Yes, change it.' }] },
     ]);
     assert.deepEqual([...codes], ['FM-00001']);
   });
@@ -681,15 +680,15 @@ describe('runAgent', () => {
   it('sends markdown **bold** as WhatsApp *bold*', async () => {
     const p = fake.store.seedPractitioner();
     const sent = [];
-    const client = fakeClient([textResponse('Saved as **FM-00001**.\n[[Done | Add another]]')]);
+    const client = fakeClient([textResponse('Check **FM-00001**.\n[[Done | Add another]]')]);
 
     const result = await runAgent({ practitioner: p, content: 'save it', send: t => sent.push(t), client });
 
-    assert.deepEqual(sent, ['Saved as *FM-00001*.']);
-    assert.deepEqual(result.replies, [{ text: 'Saved as *FM-00001*.', choices: ['Done', 'Add another'] }]);
+    assert.deepEqual(sent, ['Check *FM-00001*.']);
+    assert.deepEqual(result.replies, [{ text: 'Check *FM-00001*.', choices: ['Done', 'Add another'] }]);
   });
 
-  it('runs a tool call and feeds the result back to the model', async () => {
+  it('stages a tool call and only commits the reviewed input outside inference', async () => {
     const p = fake.store.seedPractitioner();
     const sent = [];
     const client = fakeClient([
@@ -703,16 +702,14 @@ describe('runAgent', () => {
 
     const result = await runAgent({ practitioner: p, content: 'record my malaria remedy', send: t => sent.push(t), client });
 
-    assert.equal(fake.store.formulations.length, 1, 'the formulation must actually reach the Vault');
-    assert.equal(result.toolCalls[0].name, 'save_formulation');
-    assert.equal(result.toolCalls[0].result.short_code, 'FM-00001');
-    assert.deepEqual(sent, ['Saving that now.', 'Done — saved as FM-00001.']);
-
-    // Second API call must carry the tool_result back to the model
-    const secondCall = client.calls[1];
-    const lastMessage = secondCall.messages[secondCall.messages.length - 1];
-    assert.equal(lastMessage.content[0].type, 'tool_result');
-    assert.match(lastMessage.content[0].content, /FM-00001/);
+    assert.equal(fake.store.formulations.length,0);
+    assert.equal(result.toolCalls[0].result.pending,true);
+    assert.equal(client.calls.length,1);
+    assert.doesNotMatch(sent.join(' '),/Saving that now/);
+    const ok = await runAgent({practitioner:p,content:result.replies.at(-1).choices[0],send:t=>sent.push(t),client});
+    assert.equal(ok.toolCalls[0].result.short_code,'FM-00001');
+    assert.equal(fake.store.formulations.length,1);
+    assert.equal(client.calls.length,1);
   });
 
   it('marks a failed tool result as an error for the model', async () => {
@@ -1760,5 +1757,38 @@ describe('lookup_plant', () => {
     await executeTool('save_formulation', { plants: [{ local_name: 'Ewe Dongoyaro' }], confidence_score: 0.9 }, ctx(p));
 
     assert.equal(looked.botanical, fake.store.formulations[0].plants[0].botanical);
+  });
+});
+
+describe('Vault retrieval by remembered details', () => {
+  it('finds older entries, keeps local spelling private and pages through matches', async () => {
+    const p = fake.store.seedPractitioner();
+    for (let i = 0; i < 30; i++) {
+      const plant = i === 0 ? 'Ẹ̀fínrín' : 'atale';
+      await executeTool('save_formulation', {
+        plants: [{ local_name: plant, part_used: 'leaf' }], notes: 'private note',
+        preparation: { method: 'infusion' }, confidence_score: 0.91,
+      }, ctx(p));
+    }
+    const search = input => executeTool('list_formulations', input, ctx(p));
+    const found = await search({ query: 'efinrin infusion' });
+    assert.equal(found.count, 1);
+    assert.equal(found.formulations[0].short_code, 'FM-00001');
+    assert.deepEqual(Object.keys(found.formulations[0]), ['short_code', 'condition', 'saved_on']);
+    const first = await search({ query: 'leaf', limit: 25 });
+    assert.equal(first.next_offset, 25);
+    const last = await search({ query: 'leaf', offset: first.next_offset });
+    assert.equal(last.count, 5);
+    assert.equal(last.next_offset, null);
+    assert.equal((await search({ query: 'private', to: '1990-01-01' })).count, 0);
+    assert.equal((await search({ query: 'infusion', from: found.formulations[0].saved_on })).next_offset, 10);
+  });
+
+  it('rejects invalid dates, offsets, empty filters and owner overrides', async () => {
+    const p = fake.store.seedPractitioner();
+    for (const input of [{ from: '2026-02-29' }, { from: '2026-02-10', to: '2026-01-01' },
+      { offset: -1 }, { offset: 2.5 }, { query: '%%' }, { query: ' ' }, { practitioner_id: p.id }]) {
+      assert.equal((await executeTool('list_formulations', input, ctx(p))).ok, false);
+    }
   });
 });

@@ -1,10 +1,11 @@
+const ownerPage = require('./ownerPage');
 const fs = require('fs');
 const path = require('path');
 const plants = require('../data/plant_lookup_v1.json');
 
 const LANDING_COUNT_PATH = path.join(__dirname, '..', 'sanko-landing page', 'public', 'landing', 'plant-count.js');
 
-function renderAdminPage({ counts, practitioners, formulations, flagged, usage, corrections, quality, transcripts = [], evaluation = null, backup = null, governance = null, operator = null, runtime }) {
+function renderAdminPage({ approvals, counts, practitioners, formulations, flagged, usage, corrections, quality, transcripts = [], signups = null, evaluation = null, backup = null, governance = null, operator = null, runtime }) {
   const now = new Date();
   const queue = _reviewQueue(flagged);
   const recent = _recentActivity(formulations, flagged.events);
@@ -26,17 +27,9 @@ function renderAdminPage({ counts, practitioners, formulations, flagged, usage, 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow">
   <title>Sanko Control Room</title>
-  <style>${_styles()}</style>
+  <style>${_styles()}${ownerPage.styles}</style>
 </head>
 <body>
-<!--
-THESIS: Attention is the primary unit; this control room refuses the metric-wall dashboard.
-OWN-WORLD: Signal-indigo shell, mineral-white ledger surfaces, chartreuse actions, square registry controls, and one-pixel evidence rules.
-STORY: The owner sees what needs review, inspects provenance, proposes a revision, confirms a diff, and leaves an attributable history.
-FIRST VIEWPORT: Fixed left navigation, a broad review ledger in the centre, and a narrow service-status rail on the right; the review action is primary.
-FORM: Attention ledger with inline evidence workbench; grounded structure 6; seed 6dda9e89.
-FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
--->
 <a class="skip-link" href="#main">Skip to main content</a>
 <div class="app-shell">
   <aside class="sidebar" aria-label="Control room navigation">
@@ -46,21 +39,26 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
     </div>
     <div class="private-label">Private control room</div>
     <nav class="nav-list">
-      ${_navButton('today', 'Today', 'home', true, queue.length)}
+      ${_navButton('today', 'Today', 'home', true)}
+      ${_navButton('approvals', 'Approvals', 'check', false, approvals?.total)}
       ${_navButton('review', 'Review', 'inbox', false, queue.length)}
       ${_navButton('plants', 'Plants', 'leaf')}
+      ${_navButton('signups', 'Sign-ups', 'signup', false, signups?.counts.pending ?? 0)}
       ${_navButton('practitioners', 'Practitioners', 'people')}
       ${_navButton('vault', 'Vault', 'archive')}
       ${_navButton('transcripts', 'Readings', 'message', false, transcripts.filter(item => !item.reviewed_at).length)}
       ${_navButton('quality', 'Quality', 'quality')}
       ${_navButton('system', 'System', 'pulse', false, failureCount)}
       ${_navButton('security', 'Security', 'shield')}
+      ${approvals && approvals.state !== 'restricted' ? '<a href="/admin/field/">Sanko Field ↗</a>' : ''}
+      ${approvals && approvals.state !== 'restricted' ? '<a href="/admin/mail/">Company inbox ↗</a>' : ''}
+      ${approvals && approvals.state !== 'restricted' ? '<a href="/admin/library/">Sanko Library ↗</a>' : ''}
       <a href="/evidence/">Evidence workbench ↗</a>
     </nav>
     <div class="sidebar-foot">
       <div class="admin-avatar" aria-hidden="true">FA</div>
       <div><strong>${_esc(operator?.username || 'Felix')}</strong><span>${operator ? `${_esc(operator.ref)}${operator.legacy ? ' · shared password' : ''}` : 'Allowlisted owner'}</span></div>
-      <button class="icon-button" type="button" aria-label="Account options">${_icon('more')}</button>
+      <button class="icon-button" type="button" data-open-view="security" aria-label="Account security">${_icon('more')}</button>
     </div>
   </aside>
 
@@ -70,21 +68,23 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
       <label class="global-search">
         ${_icon('search')}
         <span class="sr-only">Search control room</span>
-        <input type="search" placeholder="Search records, people or plants" data-global-search>
+        <input type="search" placeholder="Search this section" data-global-search>
         <kbd>⌘ K</kbd>
       </label>
       <div class="topbar-state"><span class="status-dot"></span> Status snapshot loaded</div>
-      <button class="icon-button notification-button" type="button" aria-label="Notifications">${_icon('bell')}<span>${queue.length}</span></button>
+      <button class="icon-button notification-button" type="button" data-open-view="review" aria-label="Open flagged items">${_icon('bell')}<span>${queue.length}</span></button>
     </header>
 
     <main id="main" class="main">
       ${runtime.preview ? `<div class="preview-banner">${_icon('info')}<strong>Synthetic preview data</strong><span>This local fixture does not contain live practitioner records.</span></div>` : ''}
-      ${_todayView({ now, counts, queue, recent, runtime, usage, backup, mappingCount: plants.length, speciesCount, failureCount })}
+      ${_todayView({ approvals, signups, readings: runtime.readingsUnavailable ? null : transcripts.filter(t => !t.reviewed_at).length, now, counts, queue, recent, runtime, usage, backup, mappingCount: plants.length, speciesCount, failureCount })}
+      ${ownerPage.view(approvals, _esc, _date, _icon)}
       ${_reviewView(queue, operator)}
       ${_plantsView({ speciesCount, landingSynced })}
+      ${_signupsView(signups, now)}
       ${_practitionersView(practitioners)}
-      ${_vaultView({ counts, formulations })}
-      ${_transcriptView(transcripts, operator)}
+      ${_vaultView({ counts, formulations, approvals })}
+      ${runtime.readingsUnavailable ? '<section class="view" data-view="transcripts"><h1>Readings unavailable</h1><p>Check the database connection and migration 011.</p></section>' : _transcriptView(transcripts, operator)}
       ${_qualityView({ unknownCount, counts, corrections, quality, evaluation, runtime, proxyRate })}
       ${_systemView({ runtime, usage, failureCount, landingSynced, mappingCount: plants.length })}
       ${_securityView(runtime, governance, operator)}
@@ -97,7 +97,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 </html>`;
 }
 
-function _todayView({ now, counts, queue, recent, runtime, usage, backup, mappingCount, speciesCount, failureCount }) {
+function _todayView({ approvals, signups, readings, now, counts, queue, recent, runtime, usage, backup, mappingCount, speciesCount, failureCount }) {
   const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/London' });
   return `<section class="view is-active" data-view="today" aria-labelledby="today-title">
     <div class="page-heading">
@@ -105,16 +105,17 @@ function _todayView({ now, counts, queue, recent, runtime, usage, backup, mappin
       <button class="button secondary" type="button" data-refresh>${_icon('refresh')} Refresh</button>
     </div>
 
+    ${ownerPage.priorities(approvals, signups, readings, _icon)}
     <div class="today-grid">
       <div class="attention-column">
         <div class="attention-header">
-          <div><h2>Needs review</h2><p>One queue across knowledge quality and delivery failures.</p></div>
-          <span class="count-block">${queue.length}<small>open</small></span>
+          <div><h2>Flagged items</h2><p>Low confidence, unresolved names and delivery failures.</p></div>
+          <span class="count-block">${queue.length}<small>flags</small></span>
         </div>
         <div class="queue-list compact">
           ${queue.length ? queue.slice(0, 6).map(_queueRow).join('') : _emptyQueue()}
         </div>
-        <button class="text-action" type="button" data-open-view="review">Open full review inbox ${_icon('arrow')}</button>
+        <button class="text-action" type="button" data-open-view="review">Inspect flagged items ${_icon('arrow')}</button>
 
         <div class="activity-section">
           <div class="section-line"><h2>Recent activity</h2><span>Latest recorded events</span></div>
@@ -139,7 +140,7 @@ function _todayView({ now, counts, queue, recent, runtime, usage, backup, mappin
         <div class="rail-section quick-actions">
           <h2>Quick actions</h2>
           <button type="button" data-open-view="plants" data-focus="plant-name">${_icon('plus')} Add a plant name</button>
-          <button type="button" data-open-view="plants" data-focus="plant-import">${_icon('upload')} Import mappings</button>
+          <button type="button" data-open-view="plants" data-focus="plant-import">${_icon('upload')} Inspect CSV file</button>
           <a href="/simulator">${_icon('message')} Open simulator</a>
         </div>
       </aside>
@@ -278,7 +279,7 @@ function _plantsView({ speciesCount, landingSynced }) {
       <div><strong>${plants.length}</strong><span>Local-name mappings</span></div>
       <div><strong>${speciesCount}</strong><span>Distinct named species</span></div>
       <div><strong>v1</strong><span>Published index</span></div>
-      <p>These counts stay separate: several local names may refer to one species, and identities can remain unconfirmed.</p>
+      <p>Several local names may refer to one species. Some identities still need confirmation.</p>
     </div>
     <div class="dictionary-layout">
       <div class="registry-panel">
@@ -289,17 +290,23 @@ function _plantsView({ speciesCount, landingSynced }) {
       </div>
       <aside class="editor-panel">
         <h2>Propose one mapping</h2>
-        <p>Creates a reviewable revision. It does not replace the source file.</p>
+        <p>Check the name and citation before sending them for private review.</p>
+        <div data-atlas-import hidden>
+          <label>Atlas citation<textarea data-atlas-paste rows="2" placeholder="Paste a citation copied from a paper in the Atlas"></textarea></label>
+          <button type="button" class="button secondary" data-atlas-check>Check citation</button>
+          <p role="status" data-atlas-source></p>
+          <button type="button" class="button secondary" data-atlas-clear hidden>Detach citation</button>
+        </div>
         <form data-plant-form>
           <label>Local name<input id="plant-name" name="local_name" required placeholder="e.g. dongoyaro"></label>
           <label>Botanical grouping<input name="botanical" placeholder="Leave blank if unconfirmed"></label>
-          <div class="form-pair"><label>Language<select name="language"><option>Not recorded</option><option>Yoruba</option><option>Hausa</option><option>Igbo</option><option>English</option></select></label><label>Region<input name="region" placeholder="Optional"></label></div>
-          <label>Source or evidence<textarea name="source" rows="3" required placeholder="Who supplied this name, or what record supports it?"></textarea></label>
+          <div class="form-pair"><label>Language<input name="language" maxlength="70" placeholder="Language or dialect"></label><label>Region<input name="region" placeholder="Optional"></label></div>
+          <label>Source or evidence<textarea name="source" rows="3" required placeholder="Public citation or reference only. Leave out personal details."></textarea></label>
           <button class="button primary" type="submit">Preview proposed mapping</button>
         </form>
         <div class="proposal-preview" data-plant-preview hidden></div>
         <div class="import-block" id="plant-import">
-          <h2>Import CSV</h2><p>Validation and conflict preview comes before any publish step.</p>
+          <h2>CSV preview only</h2><p>File details only. Bulk import is unavailable.</p>
           <label class="file-drop">${_icon('upload')}<strong>Choose a CSV file</strong><span>local_name, botanical, language, region, source</span><input type="file" accept=".csv,text/csv" data-csv-input></label>
           <div class="import-preview" data-import-preview hidden></div>
         </div>
@@ -308,31 +315,106 @@ function _plantsView({ speciesCount, landingSynced }) {
   </section>`;
 }
 
+function _signupsView(signups, now) {
+  const heading = `<div class="page-heading"><div><h1 id="signups-title">Sign-ups</h1><p>Test-access applications and partnership enquiries from the landing page.</p></div><span class="privacy-note">${_icon('lock')} Delete within 12 months of a decision</span></div>`;
+  if (!signups) {
+    return `<section class="view" data-view="signups" aria-labelledby="signups-title">${heading}
+      <div class="auth-warning">${_icon('warning')}<div><strong>Sign-ups could not be loaded.</strong><p>This database is missing the landing tables. Apply <code>supabase/016_landing_enquiries.sql</code> and <code>028_landing_enquiry_decisions.sql</code> with <code>npm run migrate</code>, then refresh.</p></div></div>
+    </section>`;
+  }
+  const { applications, enquiries, counts, limit, attribution } = signups;
+  const since = days => now.getTime() - days * 86_400_000;
+  const recent = days => [...applications, ...enquiries].filter(row => Date.parse(row.created_at) >= since(days)).length;
+  const truncated = counts.applications > applications.length || counts.enquiries > enquiries.length;
+
+  return `<section class="view" data-view="signups" aria-labelledby="signups-title">${heading}
+    <div class="metric-ledger signup-ledger">
+      ${_metric('Pending applications', counts.pending, `${counts.applications} received in total`)}
+      ${_metric('Unanswered enquiries', counts.unanswered ?? '—', `${counts.enquiries} received in total`)}
+      ${_metric('Last 7 days', recent(7), 'Applications and enquiries')}
+      ${_metric('Last 30 days', recent(30), 'Applications and enquiries')}
+    </div>
+    ${attribution ? '' : `<div class="auth-warning">${_icon('warning')}<div><strong>Decisions cannot be recorded yet.</strong><p>Apply <code>supabase/028_landing_enquiry_decisions.sql</code>. Until then this view is read-only.</p></div></div>`}
+    <p class="governance-foot signup-foot">Approving records your decision against <em>your</em> operator reference. It does not change who the WhatsApp agent will reply to; that is still set in the server configuration.</p>
+
+    <div class="registry-panel signup-panel">
+      <div class="section-line"><h2>Test-access applications</h2><span>Newest first</span></div>
+      <label class="table-search">${_icon('search')}<input type="search" placeholder="Search name, number or intended use" data-table-search="applications-table"></label>
+      <div class="table-wrap"><table class="data-table" id="applications-table"><thead><tr><th>Applicant</th><th>WhatsApp number</th><th>Received</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        ${applications.length ? applications.map(row => _applicationRow(row, attribution)).join('') : '<tr><td colspan="5" class="empty-cell">No applications yet.</td></tr>'}
+      </tbody></table></div>
+    </div>
+
+    <div class="registry-panel signup-panel">
+      <div class="section-line"><h2>Partnership enquiries</h2><span>Newest first</span></div>
+      <div class="table-wrap"><table class="data-table" id="enquiries-table"><thead><tr><th>Contact</th><th>Message</th><th>Received</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        ${enquiries.length ? enquiries.map(row => _enquiryRow(row, attribution)).join('') : '<tr><td colspan="5" class="empty-cell">No enquiries yet.</td></tr>'}
+      </tbody></table></div>
+    </div>
+    ${truncated ? `<p class="governance-foot">Showing the newest ${limit} of each. Counts above cover every row.</p>` : ''}
+  </section>`;
+}
+
+function _applicationRow(row, attribution) {
+  const pending = !row.approved_at && !row.declined_at;
+  const search = `${row.name || ''} ${row.phone_number || ''} ${row.intended_use || ''}`.toLowerCase();
+  const actions = pending && attribution
+    ? `<div class="inline-actions"><button type="button" data-application-decision="approve" data-id="${_esc(row.id)}" data-name="${_esc(row.name)}">Approve</button><button type="button" data-application-decision="decline" data-id="${_esc(row.id)}" data-name="${_esc(row.name)}">Decline</button></div>`
+    : pending ? '<span class="muted">Read-only</span>' : `<span class="muted">Delete by ${_retention(row.approved_at || row.declined_at)}</span>`;
+  return `<tr data-search="${_esc(search)}" data-signup-row="${_esc(row.id)}"><td><strong>${_esc(row.name)}</strong><small>${_esc(row.intended_use || 'No intended use given')}</small></td><td><span class="mono">${_esc(row.phone_number)}</span></td><td>${_date(row.created_at)}</td><td data-signup-status>${_applicationStatus(row)}</td><td data-signup-actions>${actions}</td></tr>`;
+}
+
+function _applicationStatus(row) {
+  const by = row.decided_by ? `<small>by ${_esc(row.decided_by)}</small>` : '';
+  const note = row.decision_note ? `<small title="${_esc(row.decision_note)}">Note recorded</small>` : '';
+  if (row.approved_at) return `<span class="tag good">Approved</span>${by}${note}`;
+  if (row.declined_at) return `<span class="tag bad">Declined</span>${by}${note}`;
+  return '<span class="tag warn">Pending</span>';
+}
+
+function _enquiryRow(row, attribution) {
+  const open = !row.responded_at;
+  const actions = open && attribution
+    ? `<div class="inline-actions"><a href="mailto:${encodeURIComponent(row.email)}">Reply</a><button type="button" data-enquiry-responded data-id="${_esc(row.id)}" data-name="${_esc(row.name)}">Mark answered</button></div>`
+    : `<div class="inline-actions"><a href="mailto:${encodeURIComponent(row.email)}">Email</a></div>`;
+  const status = row.responded_at
+    ? `<span class="tag good">Answered</span><small>${row.responded_by ? `by ${_esc(row.responded_by)} · ` : ''}${_date(row.responded_at)}</small>`
+    : attribution ? '<span class="tag warn">Awaiting reply</span>' : '<span class="tag neutral">Not tracked</span>';
+  return `<tr data-signup-row="${_esc(row.id)}"><td><strong>${_esc(row.name)}</strong><small>${_esc(row.organisation || 'No organisation given')}</small><small class="mono">${_esc(row.email)}</small></td><td class="transcript-cell">${_esc(row.message || 'No message')}</td><td>${_date(row.created_at)}</td><td data-signup-status>${status}</td><td data-signup-actions>${actions}</td></tr>`;
+}
+
+// PRIVACY.md: an application is deleted within 12 months of its decision.
+function _retention(decidedAt) {
+  const due = new Date(decidedAt);
+  due.setUTCFullYear(due.getUTCFullYear() + 1);
+  return due.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London' });
+}
+
 function _practitionersView(practitioners) {
   return `<section class="view" data-view="practitioners" aria-labelledby="practitioners-title">
     <div class="page-heading"><div><h1 id="practitioners-title">Practitioners</h1><p>Account support without editing practitioner-owned knowledge.</p></div><span class="privacy-note">${_icon('lock')} Knowledge is read-only here</span></div>
     <div class="registry-panel">
       <label class="table-search">${_icon('search')}<input type="search" placeholder="Search name, identifier or language" data-table-search="practitioners-table"></label>
       <div class="table-wrap"><table class="data-table" id="practitioners-table"><thead><tr><th>Practitioner</th><th>Language</th><th>Consent</th><th>Last active</th><th>Knowledge records</th><th>Status</th><th></th></tr></thead><tbody>
-        ${practitioners.length ? practitioners.map(person => `<tr data-search="${_esc(`${person.display_name || ''} ${person.phone_number || ''} ${person.preferred_language || ''} ${person.region || ''} ${person.tradition || ''}`.toLowerCase())}"><td><strong>${_esc(person.display_name || 'Name not supplied')}</strong><small>${_maskPhone(person.phone_number)}${person.region ? ` · ${_esc(person.region)}` : ''}</small></td><td>${_language(person.preferred_language)}</td><td>${_termsTag(person)}</td><td>${_date(person.last_active_at)}</td><td><span class="muted">Open scoped record view</span></td><td>${_registrationTag(person)}</td><td><button class="row-action" type="button" data-toast="Account controls require step-up authentication.">${_icon('more')}<span class="sr-only">Account actions</span></button></td></tr>`).join('') : '<tr><td colspan="7" class="empty-cell">No practitioners yet.</td></tr>'}
+        ${practitioners.length ? practitioners.map(person => `<tr data-search="${_esc(`${person.display_name || ''} ${_maskPhone(person.phone_number)} ${person.preferred_language || ''} ${person.region || ''} ${person.tradition || ''}`.toLowerCase())}"><td><strong>${_esc(person.display_name || 'Name not supplied')}</strong><small>${_maskPhone(person.phone_number)}${person.region ? ` · ${_esc(person.region)}` : ''}</small></td><td>${_language(person.preferred_language)}</td><td>${_termsTag(person)}</td><td>${_date(person.last_active_at)}</td><td><span class="muted">See Vault</span></td><td>${_registrationTag(person)}</td><td><button class="row-action" type="button" data-toast="Account controls require step-up authentication.">${_icon('more')}<span class="sr-only">Account actions</span></button></td></tr>`).join('') : '<tr><td colspan="7" class="empty-cell">No practitioners yet.</td></tr>'}
       </tbody></table></div>
     </div>
   </section>`;
 }
 
-function _vaultView({ counts, formulations }) {
+function _vaultView({ counts, formulations, approvals }) {
   return `<section class="view" data-view="vault" aria-labelledby="vault-title">
-    <div class="page-heading"><div><h1 id="vault-title">Vault records</h1><p>Inspect, flag, propose a correction, archive with reason, or restore. Never silently overwrite.</p></div><button class="button secondary" type="button" disabled title="Step-up authentication is not implemented">${_icon('download')} Scoped export</button></div>
+    <div class="page-heading"><div><h1 id="vault-title">Vault records</h1><p>Review up to 100 recent records. Suggestions preserve the original.</p></div><button class="button secondary" type="button" disabled title="Step-up authentication is not implemented">${_icon('download')} Scoped export</button></div>
     <div class="record-tabs" aria-label="Available vault record views">
       <span class="is-active" aria-current="page">Formulations <b>${counts.formulations}</b></span><span>Patients <b>${counts.patients}</b><small>not connected</small></span><span>Treatments <b>${counts.treatments}</b><small>not connected</small></span><span>Corrections <small>not connected</small></span><span>Archived <small>not connected</small></span>
     </div>
     <div class="registry-panel">
       <label class="table-search">${_icon('search')}<input type="search" placeholder="Search code, condition or owner" data-table-search="vault-table"></label>
       <div class="table-wrap"><table class="data-table" id="vault-table"><thead><tr><th>Record</th><th>Condition</th><th>Owner</th><th>Confidence</th><th>Recorded</th><th>Permitted actions</th></tr></thead><tbody>
-        ${formulations.length ? formulations.map(record => `<tr data-search="${_esc(`${record.short_code || ''} ${record.condition_std || ''} ${record.condition_local || ''} ${record.practitioners?.display_name || ''}`.toLowerCase())}"><td><strong>${_esc(record.short_code || 'Uncoded')}</strong><small>Formulation · original retained</small></td><td>${_esc(record.condition_std || record.condition_local || 'Not standardised')}</td><td>${_esc(record.practitioners?.display_name || 'Unattributed')}</td><td>${_confidence(record.confidence_score)}</td><td>${_date(record.created_at)}</td><td><div class="inline-actions"><button type="button" data-toast="Record detail is read-only in this prototype.">View</button><button type="button" data-toast="A correction proposal will preserve the original.">Propose</button><button type="button" data-toast="Archiving requires a reason and step-up authentication.">Archive</button></div></td></tr>`).join('') : '<tr><td colspan="6" class="empty-cell">No active formulations yet.</td></tr>'}
+        ${formulations.length ? formulations.map(record => `<tr data-search="${_esc(`${record.short_code || ''} ${record.condition_std || ''} ${record.condition_local || ''} ${record.practitioners?.display_name || ''}`.toLowerCase())}"><td><strong>${_esc(record.short_code || 'Uncoded')}</strong><small>Formulation · original retained</small></td><td>${_esc(record.condition_std || record.condition_local || 'Not standardised')}</td><td>${_esc(record.practitioners?.display_name || 'Unattributed')}</td><td>${_confidence(record.confidence_score)}</td><td>${_date(record.created_at)}</td><td><div class="inline-actions">${approvals?.state === 'ready' && record.short_code ? `<button type="button" data-vault-code="${_esc(record.short_code)}">View &amp; propose</button>` : 'Summary only'}</div></td></tr>`).join('') : '<tr><td colspan="6" class="empty-cell">No active formulations yet.</td></tr>'}
       </tbody></table></div>
     </div>
-    <p class="governance-foot">No ordinary Edit or Delete action is available. Archives are reversible and every administrative action belongs in the audit history.</p>
+    <p class="governance-foot">Opening the correction form logs your operator reference. Changes to saved knowledge remain with the practitioner.</p>
   </section>`;
 }
 
@@ -343,7 +425,7 @@ function _qualityView({ unknownCount, counts, corrections, quality, evaluation, 
   const rateTone = rate == null ? 'neutral' : rate >= 25 ? 'bad' : rate >= 10 ? 'warn' : 'good';
   const attributed = quality ? `${quality.attributedSaves} of ${quality.totalSaves} saves carry a model; records saved before instrumentation do not.` : 'Model attribution is not instrumented.';
   return `<section class="view" data-view="quality" aria-labelledby="quality-title">
-    <div class="page-heading"><div><h1 id="quality-title">AI quality</h1><p>Evidence that Sanko is improving safely—not a scorecard for practitioners.</p></div><button class="button primary" type="button" disabled title="Requires passing tests and step-up confirmation">Promote model</button></div>
+    <div class="page-heading"><div><h1 id="quality-title">AI quality</h1><p>Compare feedback, corrections and test results.</p></div><button class="button primary" type="button" disabled title="Requires passing tests and step-up confirmation">Promote model</button></div>
     <div class="quality-ledger">
       ${_qualityMeasure('Unknown-plant proxy', proxyRate(unknownCount, counts.formulations), 'Unknown-plant events ÷ active formulations. Instrumentation should replace this proxy.', unknownCount ? 'warn' : 'good')}
       ${_qualityMeasure('Low-confidence rate', proxyRate(counts.flagged, counts.formulations), `${counts.flagged} active formulations below 75% confidence.`, counts.flagged ? 'warn' : 'good')}
@@ -380,8 +462,29 @@ function _qualityView({ unknownCount, counts, corrections, quality, evaluation, 
         </ol>
       </div>
     </div>
+    ${_botQuality(runtime.feedback)}
+    ${_modelLab(runtime.lab)}
     ${_modelQualityPanel(quality)}
   </section>`;
+}
+
+function _botQuality(review) {
+  if (review === undefined) return '';
+  const title = '<div class="section-line"><h2>Bot feedback</h2><span>Rolling 7 days · previous 7 days</span></div>';
+  if (!review) return '<div class="registry-panel quality-record">' + title + '<p>Feedback counts are unavailable.</p></div>';
+  return `<div class="registry-panel quality-record">${title}
+    ${!review.enabled ? '<p>Collection is off. Only historical events are shown.</p>' : ''}
+    ${review.truncated ? '<p>Partial sample of recent events. Counts are lower bounds.</p>' : ''}
+    ${review.groups.map(group => `<h3>${group.channel === 'whatsapp' ? 'WhatsApp' : 'Simulator'}</h3>
+      <p>${group.turns[0]} model turns this week · ${group.turns[1]} last week</p>
+      ${group.items.length ? `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Signal</th><th>This week</th><th>Last week</th><th>What to check</th></tr></thead>
+        <tbody>${group.items.map(i => `<tr><td>${_esc(i.label)}${i.counts[0] >= 2 ? '<small>Queued for testing</small>' : ''}</td>
+          <td>${i.counts[0]}</td><td>${i.counts[1]}</td><td>${_esc(i.action)}<small>Case ${_esc(i.scenario)}</small></td></tr>`).join('')}</tbody>
+      </table></div>` : '<p>No issues logged in this window.</p>'}
+    `).join('')}
+    <p>Two signals in one channel this week select a fictional test for the next local review. Counts include repeat reports. Run <code>npm run bot:review -- --run</code> on the home server.</p>
+  </div>`;
 }
 
 // Per-model correction rate. This is the read that answers "is the adapter we
@@ -391,6 +494,25 @@ function _gateStep(state, title, detail) {
   const icon = state === 'pass' ? 'check' : state === 'fail' ? 'warning' : state === 'locked' ? 'lock' : 'minus';
   const cls = state === 'pass' ? '' : state === 'fail' ? ' class="pending"' : ` class="${state}"`;
   return `<li${cls}><span>${_icon(icon)}</span><div><strong>${_esc(title)}</strong><p>${_esc(detail)}</p></div></li>`;
+}
+
+function _modelLab(lab) {
+  if (!lab) return '';
+  return `<div class="registry-panel quality-record">
+    <div class="section-line"><h2>Model Lab</h2><span>Read only · change models on the server</span></div>
+    <dl class="definition-list">
+      <div><dt>Local processing checks</dt><dd>${lab.localOnly ? 'On · WhatsApp still uses the network' : 'Off'}</dd></div>
+      <div><dt>Vault handovers</dt><dd>${lab.handover ? 'On · up to 30 days' : 'Off'}</dd></div>
+      <div><dt>Next start</dt><dd>${_esc(lab.next || 'Environment settings')}</dd></div>
+      <div><dt>Rollback target</dt><dd>${_esc(lab.previous || 'None')}</dd></div>
+      <div><dt>Speech routes</dt><dd>${_esc(lab.routes.join(' · ') || 'Whisper for all languages')}</dd></div>
+    </dl>
+    ${lab.speech.length ? `<div class="section-line"><h3>Speech comparison</h3><span>${_esc(_date(lab.measuredAt))}</span></div>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Model</th><th>Language</th><th>Clips</th><th>Word error rate</th><th>Missed terms</th><th>Clips with number errors</th><th>Mean time</th></tr></thead>
+      <tbody>${lab.speech.map(r => `<tr><td><strong>${_esc(r.model)}</strong></td><td>${_esc(r.language)}</td><td>${_esc(r.clips)}</td><td>${(r.wer * 100).toFixed(1)}%</td><td>${_esc(r.missed)} / ${_esc(r.terms)}</td><td>${_esc(r.numberMismatches)}</td><td>${_esc(r.meanMs)} ms</td></tr>`).join('')}</tbody></table></div>
+      <p>Lower is better. Check spellings and quantities with a speaker before changing a route.</p>`
+    : '<p>No speech comparison yet. Run npm run speech:compare on the server with approved clips.</p>'}
+  </div>`;
 }
 
 function _modelQualityPanel(quality) {
@@ -431,7 +553,7 @@ function _systemView({ runtime, usage, failureCount, landingSynced, mappingCount
 function _securityView(runtime, governance, operator) {
   const configuredCount = Object.values(runtime.configured).filter(Boolean).length;
   return `<section class="view" data-view="security" aria-labelledby="security-title">
-    <div class="page-heading"><div><h1 id="security-title">Security and audit</h1><p>One owner, a narrow authority boundary, and a complete administrative record.</p></div><span class="security-score warn">Interim authentication</span></div>
+    <div class="page-heading"><div><h1 id="security-title">Security and audit</h1><p>Check account access and review editorial decisions.</p></div><span class="security-score warn">Interim authentication</span></div>
     ${operator?.legacy
       ? `<div class="auth-warning">${_icon('warning')}<div><strong>You are signed in with the shared password.</strong><p>Every correction, confirmation and promotion you record is attributed to <code>${_esc(operator.ref)}</code> rather than to a person. Create an account with <code>npm run admin:account</code> and remove ADMIN_PASSWORD.</p></div></div>`
       : `<div class="auth-warning">${_icon('warning')}<div><strong>Basic Authentication over an allowlisted account.</strong><p>Actions are attributed to <code>${_esc(operator?.ref || 'unknown')}</code>. Passkey or authenticator verification is still required before exports, publishing and archive controls are enabled.</p></div></div>`}
@@ -442,7 +564,7 @@ function _securityView(runtime, governance, operator) {
       </ul></div>
     </div>
     ${_governancePanel(governance)}
-    <div class="registry-panel audit-panel"><div class="section-line"><h2>Administrative audit log</h2><span>Required before mutations ship</span></div><div class="audit-empty">${_icon('history')}<div><strong>No administrative action ledger is connected.</strong><p>Every proposal, confirmation, archive, restore, export and publish event should appear here with actor, time, reason and source.</p></div></div></div>
+    <div class="registry-panel audit-panel"><div class="section-line"><h2>Editorial history</h2><button type="button" data-open-view="approvals">Open decisions</button></div><p>Each decision includes an operator, timestamp and reason. Vault detail reads are logged separately in the database.</p></div>
   </section>`;
 }
 
@@ -558,7 +680,7 @@ function _styles() {
     .today-grid{display:grid;grid-template-columns:minmax(0,1fr) 304px;border:1px solid var(--ink);background:var(--paper)}.attention-column{min-width:0;padding:24px 26px;border-right:1px solid var(--ink)}.attention-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px}.attention-header h2,.section-line h2,.rail-section h2,.editor-panel h2,.registry-panel h2{font-size:16px;margin:0 0 3px}.attention-header p,.editor-panel>p,.import-block>p{margin:0;color:var(--muted)}.count-block{font:30px/1 PlexMono,monospace;color:var(--copper-ink);display:flex;flex-direction:column;align-items:flex-end}.count-block small{font:9px PlexMono,monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-top:4px}.queue-list{display:grid}.queue-row{width:100%;border:0;border-top:1px solid var(--line);background:transparent;padding:13px 2px;display:grid;grid-template-columns:7px minmax(0,1fr) auto;gap:13px;text-align:left;cursor:pointer}.queue-row:last-child{border-bottom:1px solid var(--line)}.queue-row:hover,.queue-row.is-selected{background:#f0ecdc}.severity{width:7px;height:7px;margin-top:8px;background:var(--muted)}.severity.medium{background:var(--warn)}.severity.high{background:var(--bad)}.queue-copy{min-width:0;display:flex;flex-direction:column}.queue-copy>span{display:flex;gap:12px;align-items:center}.queue-copy b{font:600 10px PlexMono,monospace;text-transform:uppercase;letter-spacing:.04em;color:var(--copper-ink)}.queue-copy time{font-size:11px;color:var(--muted)}.queue-copy strong{font-size:14px;margin:4px 0 1px}.queue-copy small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.queue-copy em{font-style:normal;font-size:11px;color:#777383;margin-top:5px}.review-cta{align-self:center;font-weight:700;font-size:12px;display:flex;align-items:center;gap:5px}.review-cta svg{width:14px}.text-action{margin-top:16px;border:0;background:transparent;color:var(--copper-ink);font-weight:700;padding:0;cursor:pointer;display:flex;align-items:center;gap:7px}.text-action svg{width:15px}.activity-section{margin-top:38px}.section-line{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:11px}.section-line>span{font-size:11px;color:var(--muted)}.section-line button{border:0;background:transparent;color:var(--copper-ink);font-weight:700;font-size:12px;cursor:pointer}.activity-list{list-style:none;margin:0;padding:0}.activity-list li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.activity-list li:last-child{border-bottom:1px solid var(--line)}.activity-mark{width:28px;height:28px;display:grid;place-items:center;background:#ebe7db}.activity-mark svg{width:14px}.activity-mark.good{color:var(--good);background:var(--good-bg)}.activity-mark.warn{color:var(--warn);background:var(--warn-bg)}.activity-mark.bad{color:var(--bad);background:var(--bad-bg)}.activity-list strong{display:block;font-size:13px}.activity-list p{margin:1px 0 0;color:var(--muted);font-size:12px}.activity-list time{font-size:11px;color:var(--muted)}
     .operations-rail{padding:24px 21px;background:#efecdf}.rail-section+.rail-section{margin-top:25px;padding-top:23px;border-top:1px solid var(--line)}.health-list{list-style:none;padding:0;margin:0}.health-list li{display:grid;grid-template-columns:8px 1fr auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}.health-list li span:last-child{font:10px PlexMono,monospace;color:var(--muted)}.backup-block{display:grid;grid-template-columns:26px 1fr;gap:10px;margin:24px -21px 0;padding:18px 21px;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);background:var(--warn-bg)}.backup-block>svg{width:20px;color:var(--warn)}.backup-block.is-good{background:var(--good-bg)}.backup-block.is-good>svg{color:var(--good)}.backup-block.is-good span{color:var(--good)}.backup-block span,.backup-block strong,.backup-block small{display:block}.backup-block span{font:10px PlexMono,monospace;text-transform:uppercase;color:var(--warn)}.backup-block strong{margin:4px 0}.backup-block small{color:#705f48}.quick-actions{display:grid;gap:8px}.quick-actions button,.quick-actions a{min-height:39px;border:1px solid var(--line);background:var(--paper);display:flex;align-items:center;gap:9px;padding:8px 10px;text-decoration:none;color:var(--ink);font-weight:700;font-size:12px;cursor:pointer}.quick-actions svg{width:15px}.quick-actions button:hover,.quick-actions a:hover{border-color:var(--ink)}.metric-ledger{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--ink);border-top:0;background:var(--indigo);color:var(--mineral)}.metric{padding:17px 20px;border-right:1px solid var(--line-dark)}.metric:last-child{border-right:0}.metric span,.metric strong,.metric small{display:block}.metric span{font:10px PlexMono,monospace;text-transform:uppercase;letter-spacing:.04em;color:#bcb8d4}.metric strong{font:24px PlexMono,monospace;color:var(--signal);margin:6px 0 3px}.metric small{color:#c9c6d5}
     .review-workbench{display:grid;grid-template-columns:minmax(320px,38%) minmax(0,1fr);min-height:610px;border:1px solid var(--ink);background:var(--paper)}.review-index{border-right:1px solid var(--ink);padding:16px;max-height:calc(100vh - 190px);overflow:auto}.index-head{display:flex;justify-content:space-between;align-items:center;padding:2px 2px 12px}.index-head span{font-size:11px;color:var(--muted)}.review-detail{padding:28px 32px;min-width:0}.detail-sheet header{display:flex;justify-content:space-between;gap:20px;border-bottom:1px solid var(--ink);padding-bottom:19px}.detail-sheet h2{font-size:24px;margin:8px 0 3px}.detail-sheet header p{margin:0;color:var(--muted)}.tag{display:inline-flex;align-items:center;min-height:22px;padding:3px 7px;font:600 9px PlexMono,monospace;text-transform:uppercase;letter-spacing:.04em;background:#e9e6dc;color:var(--muted)}.tag.good{background:var(--good-bg);color:var(--good)}.tag.warn{background:var(--warn-bg);color:var(--warn)}.tag.bad{background:var(--bad-bg);color:var(--bad)}.tag.neutral{background:#e9e6dc;color:var(--muted)}.evidence-line{padding:14px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:130px 1fr auto;gap:14px;align-items:center}.evidence-line span{font:9px PlexMono,monospace;text-transform:uppercase;color:var(--muted)}.evidence-line small{color:var(--muted)}.diff-block{display:grid;grid-template-columns:1fr 34px 1fr;margin:24px 0}.diff-side{border:1px solid var(--line);padding:15px;min-height:106px}.diff-side span{font:9px PlexMono,monospace;text-transform:uppercase;color:var(--muted)}.diff-side p{margin:11px 0 0;font-weight:650}.diff-side.original{background:#f0ede4}.diff-side.proposed{border-color:#a7a39a}.diff-arrow{display:grid;place-items:center}.diff-arrow svg{width:17px}.review-meta,.definition-list{margin:0}.review-meta{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line)}.review-meta>div{padding:12px 0;border-bottom:1px solid var(--line)}.review-meta>div:nth-child(odd){padding-right:18px;border-right:1px solid var(--line)}.review-meta>div:nth-child(even){padding-left:18px}.review-meta dt,.definition-list dt{font:9px PlexMono,monospace;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.review-meta dd,.definition-list dd{margin:4px 0 0;font-weight:600}.workflow-strip{display:grid;grid-template-columns:repeat(5,1fr);margin:25px 0 20px;border-top:1px solid var(--line)}.workflow-strip span{padding-top:9px;font-size:10px;color:var(--muted);border-top:2px solid transparent;margin-top:-1px}.workflow-strip span.current{border-color:var(--copper);color:var(--ink);font-weight:700}.workflow-strip i{font:9px PlexMono,monospace;font-style:normal;margin-right:4px}.detail-actions{display:flex;justify-content:flex-end;gap:8px}.mutation-note{text-align:right;color:var(--muted);font-size:11px;margin:8px 0 0}.detail-empty{min-height:500px;display:grid;place-content:center;text-align:center;justify-items:center}.detail-empty>svg{width:38px;color:var(--good)}.detail-empty h2{margin:14px 0 5px}.detail-empty p{margin:0;color:var(--muted);max-width:42ch}.filter-bar{display:flex;gap:6px;margin:-10px 0 18px}.filter-chip{border:1px solid var(--line);background:var(--paper);height:32px;padding:0 10px;cursor:pointer;font-size:12px}.filter-chip.is-active{border-color:var(--indigo);background:var(--indigo);color:white}.filter-chip span{font-family:PlexMono,monospace;margin-left:4px}
-    .publish-state,.privacy-note,.environment-label,.security-score{display:flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--paper);padding:9px 11px;font-size:11px;font-weight:700}.dictionary-summary{display:grid;grid-template-columns:140px 140px 110px 1fr;background:var(--indigo);color:var(--mineral);border:1px solid var(--ink);margin-bottom:16px}.dictionary-summary>div{padding:18px;border-right:1px solid var(--line-dark)}.dictionary-summary strong,.dictionary-summary span{display:block}.dictionary-summary strong{font:23px PlexMono,monospace;color:var(--signal)}.dictionary-summary span{font-size:11px;color:#c9c6d5;margin-top:3px}.dictionary-summary p{padding:18px;margin:0;align-self:center;color:#c9c6d5}.dictionary-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px}.registry-panel,.editor-panel{border:1px solid var(--ink);background:var(--paper)}.editor-panel{padding:20px}.table-search{height:48px;padding:0 15px;border-bottom:1px solid var(--ink);display:flex;align-items:center;gap:9px}.table-search svg{width:16px;color:var(--muted)}.table-search input{border:0;outline:0;width:100%;background:transparent}.table-wrap{overflow:auto;max-height:620px}.data-table{width:100%;border-collapse:collapse;min-width:720px}.data-table th{text-align:left;padding:10px 13px;background:#ebe8de;border-bottom:1px solid var(--ink);font:600 9px PlexMono,monospace;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);position:sticky;top:0;z-index:1}.data-table td{padding:12px 13px;border-bottom:1px solid var(--line);vertical-align:middle}.data-table tr:hover td{background:#f7f3e8}.data-table td strong,.data-table td small{display:block}.data-table td small{color:var(--muted);margin-top:2px}.muted{color:var(--muted)}.editor-panel form{display:grid;gap:12px;margin-top:18px}.editor-panel label{display:grid;gap:5px;font-size:11px;font-weight:700}.editor-panel input,.editor-panel select,.editor-panel textarea{border:1px solid var(--line);border-radius:0;background:var(--mineral);padding:9px;color:var(--ink);width:100%}.editor-panel input:focus,.editor-panel select:focus,.editor-panel textarea:focus{border-color:var(--indigo);outline:2px solid var(--signal);outline-offset:0}.form-pair{display:grid;grid-template-columns:1fr 1fr;gap:9px}.proposal-preview,.import-preview{margin-top:14px;border:1px solid var(--good);background:var(--good-bg);padding:12px}.proposal-preview strong,.proposal-preview span,.import-preview strong,.import-preview span{display:block}.proposal-preview span,.import-preview span{font-size:11px;margin-top:4px}.import-block{margin:26px -20px -20px;padding:20px;border-top:1px solid var(--ink)}.file-drop{border:1px dashed #8a8790;padding:18px!important;display:grid!important;justify-items:center;text-align:center;cursor:pointer}.file-drop svg{width:20px}.file-drop span{font-weight:400;color:var(--muted)}.file-drop input{position:absolute;width:1px;height:1px;opacity:0}.empty-cell{text-align:center!important;color:var(--muted);padding:36px!important}.empty-queue{padding:30px;border:1px solid var(--line);text-align:center}.empty-queue svg{width:24px;color:var(--good)}.empty-queue strong,.empty-queue span{display:block}.empty-queue span{color:var(--muted);margin-top:4px}.row-action{border:0;background:transparent;cursor:pointer}.row-action svg{width:16px}.inline-actions{display:flex;gap:10px}.inline-actions button{border:0;background:transparent;padding:0;color:var(--copper-ink);font-weight:700;font-size:11px;cursor:pointer}.record-tabs{display:flex;border-bottom:1px solid var(--ink);margin-bottom:16px;overflow:auto}.record-tabs>span{padding:10px 14px;white-space:nowrap;color:var(--muted);display:flex;align-items:center;gap:4px}.record-tabs>span.is-active{color:var(--ink);font-weight:700;border-bottom:2px solid var(--copper);margin-bottom:-1px}.record-tabs b{font:600 10px PlexMono,monospace}.record-tabs small{font:9px PlexMono,monospace;color:#8a8790;margin-left:4px}.governance-foot{font-size:12px;color:var(--muted);margin:12px 0 0}.transcript-cell{max-width:520px;color:var(--muted);font-size:13px}.transcript-editor{margin-top:16px;display:grid;gap:12px}.transcript-editor audio{width:100%}.page-source{border:1px solid var(--line);background:#f7f3e8;padding:10px;max-height:520px;overflow:auto}.page-source img{display:block;max-width:100%;margin:0 auto}.transcript-editor code{font:11px PlexMono,monospace;background:#ebe8de;padding:1px 4px}.transcript-editor label{display:grid;gap:5px;font-size:11px;font-weight:700}.transcript-editor textarea,.transcript-editor input{border:1px solid var(--line);background:var(--mineral);padding:9px;width:100%}.proposal-form{display:grid;gap:11px;margin:0 0 18px}.proposal-form label{display:grid;gap:5px;font-size:11px;font-weight:700}.proposal-form input,.proposal-form select,.proposal-form textarea{border:1px solid var(--line);background:var(--mineral);padding:9px;width:100%}
+    .publish-state,.privacy-note,.environment-label,.security-score{display:flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--paper);padding:9px 11px;font-size:11px;font-weight:700}.publish-state>svg,.privacy-note>svg,.environment-label>svg,.security-score>svg{width:15px;height:15px;flex:none}.dictionary-summary{display:grid;grid-template-columns:140px 140px 110px 1fr;background:var(--indigo);color:var(--mineral);border:1px solid var(--ink);margin-bottom:16px}.dictionary-summary>div{padding:18px;border-right:1px solid var(--line-dark)}.dictionary-summary strong,.dictionary-summary span{display:block}.dictionary-summary strong{font:23px PlexMono,monospace;color:var(--signal)}.dictionary-summary span{font-size:11px;color:#c9c6d5;margin-top:3px}.dictionary-summary p{padding:18px;margin:0;align-self:center;color:#c9c6d5}.dictionary-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px}.registry-panel,.editor-panel{border:1px solid var(--ink);background:var(--paper)}.editor-panel{padding:20px}.table-search{height:48px;padding:0 15px;border-bottom:1px solid var(--ink);display:flex;align-items:center;gap:9px}.table-search svg{width:16px;color:var(--muted)}.table-search input{border:0;outline:0;width:100%;background:transparent}.table-wrap{overflow:auto;max-height:620px}.data-table{width:100%;border-collapse:collapse;min-width:720px}.data-table th{text-align:left;padding:10px 13px;background:#ebe8de;border-bottom:1px solid var(--ink);font:600 9px PlexMono,monospace;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);position:sticky;top:0;z-index:1}.data-table td{padding:12px 13px;border-bottom:1px solid var(--line);vertical-align:middle}.data-table tr:hover td{background:#f7f3e8}.data-table td strong,.data-table td small{display:block}.data-table td small{color:var(--muted);margin-top:2px}.muted{color:var(--muted)}.editor-panel form{display:grid;gap:12px;margin-top:18px}.editor-panel label{display:grid;gap:5px;font-size:11px;font-weight:700}.editor-panel input,.editor-panel select,.editor-panel textarea{border:1px solid var(--line);border-radius:0;background:var(--mineral);padding:9px;color:var(--ink);width:100%}.editor-panel input:focus,.editor-panel select:focus,.editor-panel textarea:focus{border-color:var(--indigo);outline:2px solid var(--signal);outline-offset:0}.form-pair{display:grid;grid-template-columns:1fr 1fr;gap:9px}.proposal-preview,.import-preview{margin-top:14px;border:1px solid var(--good);background:var(--good-bg);padding:12px}.proposal-preview strong,.proposal-preview span,.import-preview strong,.import-preview span{display:block}.proposal-preview span,.import-preview span{font-size:11px;margin-top:4px}.import-block{margin:26px -20px -20px;padding:20px;border-top:1px solid var(--ink)}.file-drop{border:1px dashed #8a8790;padding:18px!important;display:grid!important;justify-items:center;text-align:center;cursor:pointer}.file-drop svg{width:20px}.file-drop span{font-weight:400;color:var(--muted)}.file-drop input{position:absolute;width:1px;height:1px;opacity:0}.empty-cell{text-align:center!important;color:var(--muted);padding:36px!important}.empty-queue{padding:30px;border:1px solid var(--line);text-align:center}.empty-queue svg{width:24px;color:var(--good)}.empty-queue strong,.empty-queue span{display:block}.empty-queue span{color:var(--muted);margin-top:4px}.row-action{border:0;background:transparent;cursor:pointer}.row-action svg{width:16px}.inline-actions{display:flex;gap:10px}.inline-actions button{border:0;background:transparent;padding:0;color:var(--copper-ink);font-weight:700;font-size:11px;cursor:pointer}.record-tabs{display:flex;border-bottom:1px solid var(--ink);margin-bottom:16px;overflow:auto}.record-tabs>span{padding:10px 14px;white-space:nowrap;color:var(--muted);display:flex;align-items:center;gap:4px}.record-tabs>span.is-active{color:var(--ink);font-weight:700;border-bottom:2px solid var(--copper);margin-bottom:-1px}.record-tabs b{font:600 10px PlexMono,monospace}.record-tabs small{font:9px PlexMono,monospace;color:#8a8790;margin-left:4px}.governance-foot{font-size:12px;color:var(--muted);margin:12px 0 0}.signup-ledger{border-top:1px solid var(--ink);margin-bottom:16px}.signup-foot{margin:0 0 16px}.signup-panel{margin-bottom:16px}.signup-panel .section-line{padding:14px 15px;border-bottom:1px solid var(--ink)}.signup-panel .section-line h2{margin:0}.mono{font:12px PlexMono,monospace}.inline-actions a{color:var(--copper-ink);font-weight:700;font-size:11px}.inline-actions button:disabled{opacity:.5;cursor:wait}.transcript-cell{max-width:520px;color:var(--muted);font-size:13px}.transcript-editor{margin-top:16px;display:grid;gap:12px}.transcript-editor audio{width:100%}.page-source{border:1px solid var(--line);background:#f7f3e8;padding:10px;max-height:520px;overflow:auto}.page-source img{display:block;max-width:100%;margin:0 auto}.transcript-editor code{font:11px PlexMono,monospace;background:#ebe8de;padding:1px 4px}.transcript-editor label{display:grid;gap:5px;font-size:11px;font-weight:700}.transcript-editor textarea,.transcript-editor input{border:1px solid var(--line);background:var(--mineral);padding:9px;width:100%}.proposal-form{display:grid;gap:11px;margin:0 0 18px}.proposal-form label{display:grid;gap:5px;font-size:11px;font-weight:700}.proposal-form input,.proposal-form select,.proposal-form textarea{border:1px solid var(--line);background:var(--mineral);padding:9px;width:100%}
     .quality-ledger{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--ink);margin-bottom:16px;background:var(--paper)}.quality-measure{padding:18px;border-right:1px solid var(--ink)}.quality-measure:last-child{border:0}.quality-measure span,.quality-measure strong,.quality-measure small{display:block}.quality-measure span{font:9px PlexMono,monospace;text-transform:uppercase;color:var(--muted)}.quality-measure strong{font:23px PlexMono,monospace;margin:9px 0 6px}.quality-measure strong.warn{color:var(--warn)}.quality-measure strong.good{color:var(--good)}.quality-measure small{color:var(--muted)}.quality-grid,.security-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.quality-record,.promotion-gate,.security-grid>.registry-panel,.audit-panel{padding:20px}.definition-list>div{display:flex;justify-content:space-between;gap:20px;padding:10px 0;border-top:1px solid var(--line)}.definition-list dd{text-align:right}.definition-list.compact>div{padding:7px 0}.promotion-gate ol{list-style:none;padding:0;margin:14px 0 0}.promotion-gate li{display:grid;grid-template-columns:26px 1fr;gap:9px;padding:12px 0;border-top:1px solid var(--line)}.promotion-gate li>span{width:24px;height:24px;display:grid;place-items:center;background:var(--good-bg);color:var(--good)}.promotion-gate li.pending>span{background:var(--warn-bg);color:var(--warn)}.promotion-gate li.locked>span{background:#e9e6dc;color:var(--muted)}.promotion-gate svg{width:13px}.promotion-gate strong{font-size:13px}.promotion-gate p{font-size:12px;color:var(--muted);margin:2px 0 0}
     .system-layout{display:grid;grid-template-columns:1.15fr .85fr .85fr;gap:16px}.system-layout>.registry-panel{padding:20px}.connection-list{list-style:none;padding:0;margin:0}.connection-list li{display:grid;grid-template-columns:8px 1fr auto;gap:9px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}.connection-list strong,.connection-list small{display:block}.connection-list small{color:var(--muted);margin-top:2px}.connection-list em{font:9px PlexMono,monospace;font-style:normal;text-transform:uppercase;color:var(--muted)}.cost-figure{padding:18px 0 14px}.cost-figure strong,.cost-figure span{display:block}.cost-figure strong{font:34px PlexMono,monospace;color:var(--copper-ink)}.cost-figure span{color:var(--muted)}.bad-text{color:var(--bad)}.danger-zone{margin-top:16px;border:1px solid var(--ink);background:#ede9df;padding:16px 18px;display:flex;align-items:center;justify-content:space-between;gap:22px}.danger-zone>div{display:flex;align-items:center;gap:12px}.danger-zone svg{width:20px}.danger-zone strong{display:block}.danger-zone p{margin:2px 0 0;color:var(--muted)}
     .security-score.warn{color:var(--warn);background:var(--warn-bg)}.auth-warning{border:1px solid var(--bad);background:var(--bad-bg);padding:18px;display:grid;grid-template-columns:24px 1fr;gap:12px;margin-bottom:16px}.auth-warning>svg{width:21px;color:var(--bad)}.auth-warning p{margin:3px 0 0;color:#6f423d}.security-checks,.secret-list{list-style:none;margin:14px 0 0;padding:0}.security-checks li,.secret-list li{display:flex;align-items:center;gap:9px;padding:9px 0;border-top:1px solid var(--line);color:var(--muted)}.security-checks li.done{color:var(--good)}.security-checks svg{width:15px}.secret-list li{display:grid;grid-template-columns:8px 1fr auto;color:var(--ink)}.secret-list span:last-child{font:9px PlexMono,monospace;text-transform:uppercase;color:var(--muted)}.panel-intro{margin:4px 0 0;color:var(--muted)}.audit-panel{margin-top:16px}.audit-empty{min-height:150px;display:grid;grid-template-columns:28px 1fr;gap:12px;place-content:center;max-width:620px;margin:auto}.audit-empty svg{width:23px;color:var(--muted)}.audit-empty p{margin:3px 0 0;color:var(--muted)}.toast{position:fixed;right:22px;bottom:22px;z-index:100;background:var(--indigo);color:var(--mineral);border:1px solid var(--signal);padding:12px 15px;max-width:360px;transform:translateY(140%);transition:transform 180ms ease-out;font-size:12px}.toast.is-visible{transform:none}
@@ -586,6 +708,12 @@ function _script() {
       }
 
       function openView(name, focusId) {
+        const search = document.querySelector('[data-global-search]');
+        if (search.value) {
+          search.value = '';
+          search.dispatchEvent(new Event('input'));
+        }
+        search.closest('label').hidden = !['today','review','vault','plants','practitioners','signups','approvals','transcripts'].includes(name);
         views.forEach(view => view.classList.toggle('is-active', view.dataset.view === name));
         navButtons.forEach(button => {
           const active = button.dataset.openView === name;
@@ -619,6 +747,9 @@ function _script() {
         if (!form) return;
         const value = form.querySelector('[data-proposal-value]').value.trim();
         const field = form.querySelector('[data-proposal-field]').value;
+        if (openOwnerProposal) return openOwnerProposal(form.dataset.shortCode, {
+          field, value, note: form.querySelector('[data-proposal-note]').value.trim(),
+        });
         let after = value;
         // plants, preparation and dosage are jsonb columns; a reviewer may paste
         // JSON or prose. Prose is stored as-is rather than silently discarded.
@@ -648,7 +779,9 @@ function _script() {
         if (!transcriptEditor) return;
         const template = document.querySelector('[data-transcript-data="'+CSS.escape(id)+'"]');
         if (!template) return;
-        const data = JSON.parse(template.innerHTML.replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'));
+        const data = JSON.parse(template.content.textContent);
+        if (transcriptEditor.querySelector('[data-transcript-save]').disabled) return;
+        transcriptEditor.querySelector('[data-transcript-note]').value = '';
         const isPage = data.kind === 'photo';
         transcriptEditor.hidden = false;
         transcriptEditor.dataset.mediaId = data.id;
@@ -671,6 +804,7 @@ function _script() {
         try {
           const response = await fetch('/admin/api/media/'+encodeURIComponent(data.id)+'/source', { headers: { 'X-Sanko-Admin': '1' } });
           const body = await response.json();
+          if (transcriptEditor.dataset.mediaId !== id) return;
           if (!body.url) throw new Error(body.error || 'no source');
           if (isPage) image.src = body.url; else audio.src = body.url;
         } catch { showToast(isPage ? 'The page image could not be loaded.' : 'Audio could not be loaded for this voice note.'); }
@@ -678,17 +812,28 @@ function _script() {
 
       async function saveTranscript(button) {
         button.disabled = true;
+        const mediaId = transcriptEditor.dataset.mediaId;
+        const field = transcriptEditor.querySelector('[data-transcript-text]');
+        const note = transcriptEditor.querySelector('[data-transcript-note]');
+        field.disabled = note.disabled = true;
         try {
           const result = await post('/admin/api/review/transcript', {
-            media_id: transcriptEditor.dataset.mediaId,
-            transcript: transcriptEditor.querySelector('[data-transcript-text]').value,
-            note: transcriptEditor.querySelector('[data-transcript-note]').value.trim(),
+            media_id: mediaId, transcript: field.value, note: note.value.trim(),
           });
           showToast(result.changed ? 'Reading corrected. The machine output is kept as the before-value.' : 'No change to save.');
           if (result.changed) {
-            const row = document.querySelector('[data-transcript-row="'+CSS.escape(transcriptEditor.dataset.mediaId)+'"]');
+            const template = document.querySelector('[data-transcript-data="'+CSS.escape(mediaId)+'"]');
+            const updated = JSON.parse(template.content.textContent);
+            updated.transcript = field.value.trim();
+            template.content.textContent = JSON.stringify(updated);
+            const row = document.querySelector('[data-transcript-row="'+CSS.escape(mediaId)+'"]');
             if (row) {
-              row.querySelector('.transcript-cell').textContent = transcriptEditor.querySelector('[data-transcript-text]').value;
+              if (!row.children[4].querySelector('.good')) {
+                decrementTask(3);
+                const count = document.querySelector('[data-priority="3"] b').textContent;
+                document.querySelector('[data-view="transcripts"] .publish-state').textContent = count + ' awaiting review';
+              }
+              row.querySelector('.transcript-cell').textContent = updated.transcript;
               row.children[4].innerHTML = '<span class="tag good">Reviewed</span>';
             }
             // Records extracted from the old reading are not rewritten — see
@@ -697,7 +842,7 @@ function _script() {
             const affected = transcriptEditor.querySelector('[data-transcript-affected]');
             if (result.affected && result.affected.length) {
               affected.innerHTML = '<strong>' + result.affected.length + ' record(s) were built from the old reading</strong><span>' +
-                result.affected.map(function (f) { return f.short_code; }).join(', ') +
+                result.affected.map(function (f) { return escapeHtml(f.short_code); }).join(', ') +
                 ' — these were not changed. Check each against the corrected text.</span>';
               affected.hidden = false;
             } else {
@@ -707,11 +852,66 @@ function _script() {
         } catch (err) {
           showToast(err.message);
         } finally {
+          field.disabled = note.disabled = false;
           button.disabled = false;
         }
       }
 
+
+      function decrementTask(index) {
+        const tile = document.querySelector('[data-priority="'+index+'"] b');
+        if (!tile || !Number.isFinite(Number(tile.textContent))) return;
+        const n = Math.max(0, Number(tile.textContent) - 1);
+        tile.textContent = n;
+        const metric = index < 3 && document.querySelectorAll('.signup-ledger .metric strong')[index-1];
+        if (metric) metric.textContent = n;
+        const view = index === 1 ? 'signups' : index === 3 ? 'transcripts' : null;
+        const badge = view && document.querySelector('.nav-button[data-open-view="'+view+'"] .nav-count');
+        if (badge) { badge.textContent = n; badge.hidden = !n; }
+      }
+
+      // ── sign-up decisions ──
+      async function decideApplication(button) {
+        const decision = button.dataset.applicationDecision;
+        const name = button.dataset.name || 'this applicant';
+        let note = null;
+        if (decision === 'approve') {
+          if (!confirm('Approve ' + name + '? This records your decision. It does not change who the WhatsApp agent replies to.')) return;
+        } else {
+          note = prompt('Decline ' + name + '? Add an internal reason (optional, never shown to the applicant).', '');
+          if (note === null) return;
+        }
+        await settleSignup(button, '/admin/api/signups/applications/' + encodeURIComponent(button.dataset.id) + '/decision', { decision, note },
+          result => (result.approved_at ? '<span class="tag good">Approved</span>' : '<span class="tag bad">Declined</span>') + '<small>by ' + escapeHtml(result.decided_by) + '</small>',
+          (decision === 'approve' ? 'Approved ' : 'Declined ') + name + '.');
+      }
+
+      async function markEnquiry(button) {
+        await settleSignup(button, '/admin/api/signups/enquiries/' + encodeURIComponent(button.dataset.id) + '/responded', {},
+          result => '<span class="tag good">Answered</span><small>by ' + escapeHtml(result.responded_by) + '</small>',
+          'Marked ' + (button.dataset.name || 'the enquiry') + ' as answered.');
+      }
+
+      async function settleSignup(button, path, payload, statusHtml, message) {
+        const row = button.closest('[data-signup-row]');
+        row.querySelectorAll('button').forEach(b => b.disabled = true);
+        try {
+          const result = await post(path, payload);
+          row.querySelector('[data-signup-status]').innerHTML = statusHtml(result);
+          row.querySelectorAll('[data-signup-actions] button').forEach(b => b.remove());
+          decrementTask(button.hasAttribute('data-application-decision') ? 1 : 2);
+          showToast(message);
+        } catch (error) {
+          row.querySelectorAll('button').forEach(b => b.disabled = false);
+          showToast(error.message);
+        }
+      }
+
       document.addEventListener('click', event => {
+        const decisionButton = event.target.closest('[data-application-decision]');
+        if (decisionButton) decideApplication(decisionButton);
+        const enquiryButton = event.target.closest('[data-enquiry-responded]');
+        if (enquiryButton) markEnquiry(enquiryButton);
         const proposalButton = event.target.closest('[data-proposal-save]');
         if (proposalButton) saveProposal(proposalButton);
         const transcriptOpen = event.target.closest('[data-transcript-open]');
@@ -720,7 +920,10 @@ function _script() {
         const transcriptSave = event.target.closest('[data-transcript-save]');
         if (transcriptSave) saveTranscript(transcriptSave);
         const viewButton = event.target.closest('[data-open-view]');
-        if (viewButton) openView(viewButton.dataset.openView, viewButton.dataset.focus);
+        if (viewButton) {
+          openView(viewButton.dataset.openView, viewButton.dataset.focus);
+          if (viewButton.dataset.jump) document.getElementById(viewButton.dataset.jump)?.scrollIntoView();
+        }
         const toastButton = event.target.closest('[data-toast]');
         if (toastButton) showToast(toastButton.dataset.toast);
         const reviewButton = event.target.closest('[data-review-id]');
@@ -750,7 +953,8 @@ function _script() {
         const kind = button.dataset.queueFilter;
         document.querySelectorAll('.review-index [data-queue-kind]').forEach(row => row.hidden = kind !== 'all' && row.dataset.queueKind !== kind);
       }));
-      document.querySelector('[data-refresh]')?.addEventListener('click', () => location.reload());
+      document.querySelectorAll('[data-refresh]').forEach(button => button.addEventListener('click', () => location.reload()));
+      const openOwnerProposal = (${ownerPage.client.toString()})(post, showToast, openView);
 
       function bindSearch(input, rows) {
         input?.addEventListener('input', () => {
@@ -764,12 +968,21 @@ function _script() {
         const activeView = document.querySelector('.view.is-active');
         const query = event.currentTarget.value.trim().toLowerCase();
         const localSearch = activeView?.querySelector('[data-plant-search],[data-table-search]');
+        if (activeView?.dataset.view === 'approvals') {
+          const selected = activeView.querySelector('[data-owner-filter][aria-pressed=true]');
+          selected?.click();
+          return;
+        }
+        if (activeView?.dataset.view === 'signups') {
+          activeView.querySelectorAll('[data-signup-row]').forEach(row => row.hidden = query && !row.textContent.toLowerCase().includes(query));
+          return;
+        }
         if (localSearch) {
           localSearch.value = event.currentTarget.value;
           localSearch.dispatchEvent(new Event('input'));
           return;
         }
-        activeView?.querySelectorAll('.queue-row').forEach(row => row.hidden = query && !row.textContent.toLowerCase().includes(query));
+        activeView?.querySelectorAll('.queue-row,.owner-row,[data-transcript-row]').forEach(row => row.hidden = query && !row.textContent.toLowerCase().includes(query));
       });
 
       document.querySelector('[data-plant-form]')?.addEventListener('submit', event => {
@@ -777,7 +990,8 @@ function _script() {
         const data = new FormData(event.currentTarget);
         const preview = document.querySelector('[data-plant-preview]');
         preview.hidden = false;
-        preview.innerHTML = '<strong>Proposed mapping ready for review</strong><span>Original: no mapping · Proposed: '+escapeHtml(data.get('local_name'))+' → '+escapeHtml(data.get('botanical') || 'botanical identity unconfirmed')+'</span><span>Nothing has been written. A server-side revision endpoint and reviewer attribution are required to confirm.</span>';
+        preview.innerHTML = '<strong>Proposed mapping ready for review</strong><span>Suggestion · '+escapeHtml(data.get('local_name'))+' → '+escapeHtml(data.get('botanical') || 'botanical identity unconfirmed')+'</span><span>Nothing has been written yet.</span>' +
+          (document.querySelector('#owner-dialog') ? '<button type="button" class="button primary" data-submit-plant>Review and submit</button>' : '<span>Owner access and migration 031 are required to submit.</span>');
       });
       document.querySelector('[data-csv-input]')?.addEventListener('change', event => {
         const file = event.target.files[0];
@@ -873,6 +1087,7 @@ function _icon(name) {
     warning:'<path d="m12 3 10 18H2z"/><path d="M12 9v5M12 17h.01"/>',
     download:'<path d="M12 4v12m-5-5 5 5 5-5M4 20h16"/>',
     minus:'<path d="M5 12h14"/>',
+    signup:'<path d="M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/>',
     history:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'
   };
   return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">${paths[name] || paths.info}</svg>`;

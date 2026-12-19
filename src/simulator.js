@@ -160,11 +160,11 @@ router.post('/message', simulatorAuth, express.json({ limit: '25mb' }), async (r
       const mimeType = String(attachment.mime_type || '');
 
       if (attachment.kind === 'voice') {
-        const { blocks: audio, transcript, confidence, language, mismatch, mediaId } = await inboundMedia.audioBlocks(buffer, mimeType, practitioner);
+        const { blocks: audio, transcript, model, provider, confidence, language, mismatch, mediaId } = await inboundMedia.audioBlocks(buffer, mimeType, practitioner);
         blocks.push(...audio);
         sourceMediaIds.push(mediaId);
         heard = {
-          transcript,
+          transcript, model, provider,
           confidence,
           low: confidence < inboundMedia.LOW_TRANSCRIPT_CONFIDENCE,
           // What Whisper decided it was listening to, and whether that contradicts
@@ -204,6 +204,8 @@ router.post('/message', simulatorAuth, express.json({ limit: '25mb' }), async (r
     if (text && attachment?.kind !== 'photo') blocks.push({ type: 'text', text });
 
     const result = await runAgent({
+      channel: 'simulator',
+      allowShortcuts: !attachment,
       practitioner,
       content: blocks,
       sourceMediaIds,
@@ -283,6 +285,7 @@ router.post('/reset', simulatorAuth, express.json(), async (req, res) => {
   const phone = _phoneFor(req, req.body?.phone);
   try {
     const { practitioner } = await getOrCreatePractitioner(phone);
+    await db.practitionerReview(practitioner.id,'simulator','clear');
     await db.clearAgentMessages(practitioner.id);
     res.json({ ok: true, phone });
   } catch (err) {
@@ -300,7 +303,7 @@ const PAGE = `<!DOCTYPE html>
 <title>Sanko Vault — Simulator</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: system-ui, sans-serif; background: #f5f5f4; color: #1c1917; height: 100vh; display: flex; flex-direction: column; }
+  body { font-family: system-ui, sans-serif; background: #f5f5f4; color: #1c1917; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
   header { background: #166534; color: #fff; padding: 0.85rem 1.25rem; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
   header h1 { font-size: 1.05rem; font-weight: 600; }
   header .sub { font-size: 0.75rem; opacity: 0.85; }
@@ -337,6 +340,19 @@ const PAGE = `<!DOCTYPE html>
   .choices button { font: inherit; font-size: 0.85rem; padding: 0.5rem 1rem; border-radius: 18px; border: 1px solid #166534; background: #fff; color: #166534; cursor: pointer; }
   .choices button:hover:not(:disabled) { background: #166534; color: #fff; }
   .choices button:disabled { opacity: 0.45; cursor: default; }
+  #chat, form input[type=text] { min-width: 0; }
+  #pending-file:empty { display: none; }
+  @media (max-width: 600px) {
+    header { gap: .45rem; padding: .65rem .75rem; }
+    header input { margin-left: 0; }
+    header button { padding: .4rem .5rem; }
+    form { flex-wrap: wrap; padding: .5rem; gap: .35rem; }
+    form button { padding: .6rem .8rem; }
+    #pending-file:not(:empty) { order: -1; flex-basis: 100%; max-width: 100%; }
+    #chat { padding: .75rem; }
+    .choices, .msg { max-width: 92%; }
+    .choices button { padding: .5rem .7rem; }
+  }
   @media (max-width: 820px) { aside { display: none; } }
 </style>
 </head>
@@ -348,6 +364,9 @@ const PAGE = `<!DOCTYPE html>
   </div>
   <input id="phone" value="+99900000001" title="Practitioner phone number">
   <span id="whoami" hidden></span>
+  <button type="button" data-command="/help">Help</button>
+  <button type="button" data-command="/recent">My records</button>
+  <button type="button" data-command="/feedback">Report a problem</button>
   <button id="reset" type="button">Reset chat</button>
 </header>
 <main>
@@ -387,7 +406,7 @@ const PAGE = `<!DOCTYPE html>
     who.querySelector('b').textContent = SIM.slug;
     who.title = 'This conversation is ' + SIM.phone;
     document.querySelector('header .sub').textContent =
-      'Your own private conversation with the agent · nobody else sees it';
+      'Demo Vault · use fictional information only';
   }
 
   // Every request re-presents the guest identity, because auth is per-request:
@@ -530,7 +549,7 @@ const PAGE = `<!DOCTYPE html>
                             (heard.unreadable ? ' · ' + heard.unreadable + ' word(s) illegible' : '') +
                             (heard.diacritics_suspect ? ' · no diacritics at all — check the spellings' : '') +
                             (heard.error ? ' · reading failed: ' + heard.error : '')
-                          : 'Whisper heard · confidence ' + Math.round((heard.confidence || 0) * 100) + '%' +
+                          : (heard.model || 'Speech engine') + (heard.confidence == null ? ' · unscored' : ' · confidence ' + Math.round(heard.confidence * 100) + '%') +
                             (heard.language ? ' · detected ' + heard.language : '') +
                             (heard.language_mismatch ? ' · does not match their profile' : '')) +
                         (heard.low ? ' · flagged unreliable to the agent' : '');
@@ -546,11 +565,17 @@ const PAGE = `<!DOCTYPE html>
     submit();
   });
 
+  document.querySelectorAll('[data-command]').forEach(button => {
+    button.addEventListener('click', () => submit(button.dataset.command));
+  });
+
   async function submit(overrideText) {
+    if (sendBtn.disabled) return;
     const text = overrideText ?? textEl.value.trim();
     const attachment = overrideText ? null : pendingAttachment;
     if (!text && !attachment) return;
     if (!overrideText) textEl.value = '';
+    chat.querySelectorAll('.choices button').forEach(button => { button.disabled = true; });
 
     if (attachment) {
       const el = bubble('me', attachment.kind === 'voice' ? '🎤 ' + attachment.name : '');
@@ -561,9 +586,11 @@ const PAGE = `<!DOCTYPE html>
       }
     }
     if (text) bubble('me', text);
-    clearStaged();
+    if (!overrideText) clearStaged();
 
     sendBtn.disabled = true;
+    phoneEl.disabled = true;
+    document.querySelectorAll('header button').forEach(button => { button.disabled = true; });
     const pending = bubble('bot', attachment && attachment.kind === 'voice' ? 'transcribing…' : '…');
 
     try {
@@ -590,6 +617,8 @@ const PAGE = `<!DOCTYPE html>
       bubble('err', String(err));
     } finally {
       sendBtn.disabled = false;
+      phoneEl.disabled = false;
+      document.querySelectorAll('header button').forEach(button => { button.disabled = false; });
       textEl.focus();
     }
   }
@@ -605,7 +634,7 @@ const PAGE = `<!DOCTYPE html>
       const data = await res.json();
       for (const item of data.items || []) {
         if (item.kind === 'tool') renderTool({ name: item.name, input: item.input, result: '(from history)' });
-        else if (item.kind === 'bot') renderReply({ text: item.text, choices: item.choices });
+        else if (item.kind === 'bot') renderReply({ text: item.text, choices: item === data.items.at(-1) ? item.choices : [] });
         else bubble(item.kind, item.text);
       }
       if ((data.items || []).length) bubble('sys', 'Earlier conversation restored.');

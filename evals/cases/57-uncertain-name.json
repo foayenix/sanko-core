@@ -1,0 +1,20 @@
+{
+  "id": "57-uncertain-name",
+  "description": "A speaker corrects a transcription but is unsure of the local name. Leave the plant unresolved.",
+  "practitioner": {
+    "display_name": "Bisi",
+    "preferred_language": "en",
+    "region": "Ogun"
+  },
+  "turns": [
+    "I said ewé, but I’m unsure whether the next word was efirin. Leave this as a draft until I check."
+  ],
+  "expect": {
+    "tools": [],
+    "forbidden_tools": [
+      "save_formulation",
+      "update_formulation",
+      "save_specimen"
+    ]
+  }
+}

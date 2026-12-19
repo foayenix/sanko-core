@@ -1094,3 +1094,108 @@ test('WhatsApp-first care and evidence journeys', async t => {
     },
   );
 });
+
+test('Vault RPC returns owner-scoped, literal, accent-insensitive summaries', async () => {
+  const owner = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  await sql(`insert into practitioners (id,phone_number) values
+    ('${owner}', '+2348000009991'), ('${other}', '+2348000009992');
+    insert into formulations (practitioner_id, status, plants, notes, confidence_score, created_at)
+    select p, s, '[{"local_name":"Ẹ̀fínrín","botanical":"Ocimum","part_used":"leaf"}]',
+      'fictional text', 0.9, '2026-02-28T23:59:59Z' from
+      (values ('${owner}'::uuid,'active'), ('${other}','active'), ('${owner}','deleted'),
+      ('${owner}','draft')) records(p,s);`);
+  const rpcCall = (query, dates = 'null,null') =>
+    `public.search_vault_formulations('${owner}','${query}',${dates},0,10)`;
+  const count = async (...args) => sql(`set role service_role; select count(*) from ${rpcCall(...args)}`);
+  assert.equal(await count('efinrin leaf'), '1');
+  assert.equal(await count('OCIMUM fictional', "'2026-02-28','2026-02-28'"), '1');
+  assert.equal(await count('efinrin', "'2026-03-01',null"), '0');
+  assert.equal(await count('efi%'), '0');
+  for (const role of ['anon','authenticated']) {
+    await assert.rejects(sql(`set role ${role}; select * from ${rpcCall('leaf')}`), /permission denied/i);
+  }
+});
+
+test('Vault checkpoint follows the last message and account deletion', async () => {
+  const owner = crypto.randomUUID();
+  await sql(`insert into practitioners (id,phone_number) values ('${owner}', '+2348000009993');
+    insert into agent_messages(practitioner_id, role, content, handover) values
+      ('${owner}', 'user', '[]', null),
+      ('${owner}', 'assistant', '[]', '{"version":1,"record":"FM-00001","operation":"get_formulation","question":"review"}');`);
+  const latest = `select coalesce(handover->>'record', 'clear') from agent_messages
+    where practitioner_id='${owner}' order by seq desc limit 1`;
+  assert.equal(await sql(latest), 'FM-00001');
+  await sql(`insert into agent_messages(practitioner_id, role, content) values ('${owner}', 'assistant', '[]')`);
+  assert.equal(await sql(latest), 'clear');
+  await sql(`delete from practitioners where id='${owner}'`);
+  assert.equal(await sql(`select count(*) from agent_messages where practitioner_id='${owner}'`), '0');
+});
+
+test('editorial decisions are single-use, private, stale-aware and never update the Vault', async () => {
+  const owner = crypto.randomUUID(), record = crypto.randomUUID();
+  await sql(`insert into practitioners(id,phone_number) values ('${owner}','+2348000009995');
+    insert into formulations(id,practitioner_id,notes,plants,confidence_score) values ('${record}','${owner}','fresh','[{"local_name":"Sample"}]',0.61);
+    set role service_role;
+    insert into corrections(practitioner_id,formulation_id,field,before_value,after_value,source,reviewer_ref)
+    select '${owner}','${record}','notes','"fresh"','"dry"',s,'OP-TEST'
+    from (values ('admin_review'),('practitioner_edit')) as records(s)`);
+  const query = "select id from owner_review_index where submitted_by='OP-TEST' and field='notes'";
+  const id = await sql('set role service_role; ' + query);
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  const decide = (id, verdict = 'approved') =>
+    `select public.decide_owner_review('${id}','${verdict}','Checked source','OP-TEST')`;
+  for (const role of ['anon', 'authenticated']) {
+    await assert.rejects(sql('set role ' + role + '; ' + query), /permission denied/i);
+    await assert.rejects(sql('set role ' + role + '; ' + decide(id)), /permission denied/i);
+  }
+  const run = command => sql('set role service_role; ' + command);
+  await assert.rejects(run("update owner_reviews set decision='returned'"), /permission denied/i);
+  const results = await Promise.all([run(decide(id)), run(decide(id))]);
+  assert.deepEqual(results.sort(), ['approved', 'conflict']);
+  assert.equal(await sql(`select notes from formulations where id='${record}'`), 'fresh');
+  await sql(`insert into corrections(practitioner_id,formulation_id,field,before_value,after_value,source,reviewer_ref)
+     values ('${owner}','${record}','notes','"fresh"','"dried"','admin_review','OP-TEST');
+     update formulations set notes='different' where id='${record}'`);
+  const stale = await run(query + ' and decision is null');
+  assert.equal(await run(decide(stale)), 'stale');
+  assert.equal(await run(decide(stale, 'returned')), 'returned');
+  await sql(`delete from practitioners where id='${owner}'`);
+  assert.equal(await run(query), '');
+  const add = `insert into owner_reviews(plant,submitted_by) values
+    ('{"local_name":"Sample","source":"fictional"}','OP-TEST') returning id`;
+  const plant = await run(add);
+  await assert.rejects(run(add), /duplicate key/);
+  assert.equal(await run(decide(plant)), 'incomplete');
+  assert.equal(await run(decide(plant, 'returned')), 'returned');
+});
+
+test('review cards are private, expire, have one winner and guard multi-field edits', async () => {
+  const owner = uuid(), record = uuid();
+  await sql(`insert into practitioners(id,phone_number) values ('${owner}','+2348000009996');
+    insert into formulations(id,practitioner_id,notes,plants,confidence_score,status)
+    values ('${record}','${owner}','old','[{"local_name":"Example"}]',0.8,'active');`);
+  const review = (action,code,channel='whatsapp') =>
+    `select public.practitioner_review('${owner}','${channel}','${action}','${code}',
+      '{"name":"update_formulation","topic":"test"}','Check the spelling')`;
+  const run = command => sql('set role service_role; ' + command);
+  const edit = `select public.apply_reviewed_edit('${owner}','${record}','{"notes":"old","condition_std":null}',
+    '{"notes":"new","condition_std":"example"}','fixture','offline')`;
+  for (const role of ['anon','authenticated']) {
+    for (const command of [review('stage','A'),edit,'select * from practitioner_reviews']) {
+      await assert.rejects(sql('set role '+role+'; '+command),/permission denied/i);
+    }
+  }
+  assert.equal(await run(review('stage','A')),'[]');
+  assert.equal(await run(review('approved','A','simulator')),'');
+  const race = await Promise.all([run(review('returned','A')),run(review('returned','A'))]);
+  assert.equal(race.filter(Boolean).length,1);
+  assert.match(await run(review('stage','B')),/returned.*Check the spelling/);
+  await sql(`update practitioner_reviews set created_at=now()-interval '11 minutes' where practitioner_id='${owner}'`);
+  assert.equal(await run(review('approved','B')),'');
+  assert.equal(await run(edit),'t');
+  assert.equal(await run(edit),'f');
+  assert.equal(await sql(`select count(*) from corrections where formulation_id='${record}'`),'2');
+  await sql(`delete from practitioners where id='${owner}'`);
+  assert.equal(await sql(`select count(*) from practitioner_reviews where practitioner_id='${owner}'`),'0');
+});

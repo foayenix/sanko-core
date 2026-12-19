@@ -1,11 +1,12 @@
 const FormData = require('form-data');
 const axios = require('axios');
+const policy = require('./localPolicy');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
-// Speech-to-text with three interchangeable backends, chosen by WHISPER_BACKEND.
+// Speech-to-text with two interchangeable backends, chosen by WHISPER_BACKEND.
 //
 //   cli   openai/whisper — the reference Python implementation, driven by its
 //         command line. Simplest to install, and the ecosystem you fine-tune in.
@@ -16,8 +17,8 @@ const { spawn } = require('child_process');
 //         `whisper-server` is the fast local option (Metal-accelerated), and the
 //         same path reaches hosted OpenAI as an eval baseline.
 //
-// Both stay on this machine unless WHISPER_BASE_URL is deliberately pointed at
-// api.openai.com. Either way ffmpeg is required: openai/whisper shells out to it
+// HTTP sends recordings to WHISPER_BASE_URL or a selected local speech route.
+// Either way ffmpeg is required: openai/whisper shells out to it
 // to decode audio, and whisper.cpp needs 16 kHz mono WAV.
 //
 //   WHISPER_BACKEND     cli | http
@@ -43,7 +44,7 @@ const FFMPEG = env('FFMPEG_PATH', 'ffmpeg');
 const TIMEOUT_MS = Number(env('WHISPER_TIMEOUT_MS', 600000));
 
 function isLocal() {
-  return BACKEND === 'cli' || !/api\.openai\.com/.test(BASE_URL);
+  return BACKEND === 'cli' || policy.loopback(BASE_URL);
 }
 
 // ─── openai/whisper CLI backend ───────────────────────────────────────────────
@@ -52,7 +53,11 @@ function isLocal() {
 // carries the same segment fields as the API's verbose_json — text, language,
 // and per-segment avg_logprob / no_speech_prob — so confidence scoring is
 // identical across backends.
-function transcribeViaCli(buffer, mimeType, { language }) {
+async function transcribeViaCli(buffer, mimeType, { language, normalized = false } = {}) {
+  if (policy.strict() && !normalized) {
+    buffer = await transcodeToWav(buffer);
+    mimeType = 'audio/wav';
+  }
   return new Promise((resolve, reject) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sanko-whisper-'));
     const stem = 'audio';
@@ -124,7 +129,7 @@ function transcodeToWav(buffer) {
   return new Promise((resolve, reject) => {
     const ff = spawn(FFMPEG, [
       '-hide_banner', '-loglevel', 'error',
-      '-i', 'pipe:0',
+      '-protocol_whitelist', 'pipe', '-i', 'pipe:0',
       '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', '-f', 'wav',
       'pipe:1',
     ]);
@@ -184,19 +189,24 @@ function _toIso639(language) {
   return ISO_639_1[value] ?? value;
 }
 
-async function transcribe(audioBuffer, mimeType = 'audio/ogg', { language, practitioner_id } = {}) {
+async function transcribe(audioBuffer, mimeType = 'audio/ogg', { language, practitioner_id, preferredLanguage } = {}) {
+  const route = require('./speechRoutes').select(preferredLanguage);
+  const provider = route ? 'local-asr' : BACKEND;
+  const model = route?.model ?? (BACKEND === 'cli' ? CLI_MODEL : MODEL);
   // Transcription sits in front of the model on every voice note, so its time is
   // part of what a practitioner waits through. Measured rather than assumed: on
   // a local CPU the Whisper stage can outlast the agent turn it precedes.
   const startedAt = Date.now();
-  const result = BACKEND === 'cli'
+  const result = route
+    ? await transcribeViaHttp(audioBuffer, mimeType, { route })
+    : BACKEND === 'cli'
     ? await transcribeViaCli(audioBuffer, mimeType, { language })
     : await transcribeViaHttp(audioBuffer, mimeType, { language });
   const durationMs = Date.now() - startedAt;
 
   const { text, language: rawLanguage, segments } = result;
   const detected = _toIso639(rawLanguage);
-  const confidence = _confidenceFromSegments(segments, text);
+  const confidence = route ? null : _confidenceFromSegments(segments, text);
 
   // Usage event for the admin cost view — logged here so every call site is
   // counted, not just the ones that remember to log.
@@ -205,11 +215,11 @@ async function transcribe(audioBuffer, mimeType = 'audio/ogg', { language, pract
     practitioner_id: practitioner_id ?? null,
     event_type: 'whisper_call',
     payload: {
-      language: detected ?? language ?? null,
+      language: detected ?? (route ? null : language) ?? null,
       confidence,
-      local: isLocal(),
-      backend: BACKEND,
-      model: BACKEND === 'cli' ? CLI_MODEL : MODEL,
+      local: Boolean(route) || isLocal(),
+      backend: provider,
+      model,
       duration_ms: durationMs,
       audio_bytes: audioBuffer?.length ?? null,
     },
@@ -218,25 +228,29 @@ async function transcribe(audioBuffer, mimeType = 'audio/ogg', { language, pract
   log.info('whisper.transcribed', {
     practitioner_id: practitioner_id ?? null,
     duration_ms: durationMs,
-    backend: BACKEND,
-    model: BACKEND === 'cli' ? CLI_MODEL : MODEL,
+    backend: provider,
+    model,
     confidence,
   });
 
   // No 'en' fallback: a language we never detected and were never told is null,
   // not English. Callers decide what to do with "unknown"; inventing a default
   // here is how the wrong language ends up on a record as though it were observed.
-  return { text: text?.trim() ?? '', language: detected ?? language ?? null, confidence };
+  return { text: text?.trim() ?? '', language: detected ?? (route ? null : language) ?? null, confidence, model, provider };
 }
 
 // ─── OpenAI-compatible HTTP backend ───────────────────────────────────────────
 
-async function transcribeViaHttp(audioBuffer, mimeType, { language }) {
+async function transcribeViaHttp(audioBuffer, mimeType, { language, route, normalized = false } = {}) {
+  const base = (route?.url ?? BASE_URL).replace(/\/+$/, '');
+  const model = route?.model ?? MODEL;
+  const options = policy.inference(base, model, Boolean(route));
+  const local = policy.loopback(base);
   let payload = audioBuffer;
   let filename = `audio.${_extFor(mimeType)}`;
   let contentType = mimeType;
 
-  if (TRANSCODE && isLocal()) {
+  if (!normalized && (route || (TRANSCODE && new URL(base).origin !== 'https://api.openai.com'))) {
     payload = await transcodeToWav(audioBuffer);
     filename = 'audio.wav';
     contentType = 'audio/wav';
@@ -244,19 +258,23 @@ async function transcribeViaHttp(audioBuffer, mimeType, { language }) {
 
   const form = new FormData();
   form.append('file', payload, { filename, contentType });
-  form.append('model', MODEL);
-  form.append('response_format', 'verbose_json');
+  form.append('model', model);
+  form.append('response_format', route ? 'json' : 'verbose_json');
   if (language) form.append('language', language);
 
   const headers = { ...form.getHeaders() };
-  // Local servers take no key; sending one is harmless but pointless.
-  if (!isLocal()) headers.Authorization = `Bearer ${process.env.OPENAI_API_KEY}`;
+  // A credential for OpenAI must never reach a custom engine.
+  if (!local && new URL(base).origin === 'https://api.openai.com' && process.env.OPENAI_API_KEY) {
+    headers.Authorization = `Bearer ${process.env.OPENAI_API_KEY}`;
+  }
 
   try {
-    const response = await axios.post(`${BASE_URL}/audio/transcriptions`, form, { headers, timeout: TIMEOUT_MS });
+    const response = await axios.post(`${base}/audio/transcriptions`, form, { headers, timeout: TIMEOUT_MS, ...options });
+    if (typeof response.data?.text !== 'string') throw new Error('Invalid transcription response');
     return response.data;
   } catch (err) {
-    if (err.code === 'ECONNREFUSED' && isLocal()) {
+    if (route || policy.strict()) throw new Error('Local speech service failed. No remote fallback.', { cause: err });
+    if (err.code === 'ECONNREFUSED' && local) {
       throw new Error(`Whisper is not reachable at ${BASE_URL}. Is whisper-server running?`, { cause: err });
     }
     throw new Error(`Transcription failed: ${err.response?.data?.error?.message ?? err.message}`, { cause: err });

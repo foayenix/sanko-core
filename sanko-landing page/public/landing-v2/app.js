@@ -1,5 +1,5 @@
 /* Sanko landing v2 — minimal behaviour.
-   One orchestrated hero moment; everything else answers a user action. */
+   Local example, navigation and contact forms. */
 (function () {
   'use strict';
 
@@ -41,35 +41,50 @@
     });
   }
 
-  /* Mobile action bar: appears once the hero action has scrolled away */
+  // Keep the mobile action out of the keyboard order until it is useful.
   var dock = document.getElementById('dock');
-  var hero = document.querySelector('.hero-actions');
-  if (dock && hero && 'IntersectionObserver' in window) {
-    new IntersectionObserver(function (entries) {
-      dock.classList.toggle('is-up', !entries[0].isIntersecting);
-    }, { rootMargin: '0px 0px -40px 0px' }).observe(hero);
+  var hero = document.querySelector('.hero');
+  var contact = document.getElementById('whatsapp-test');
+  if (dock && hero && contact && 'IntersectionObserver' in window) {
+    var syncDock = function () {
+      dock.hidden = hero.getBoundingClientRect().bottom > 0 ||
+        contact.getBoundingClientRect().top < window.innerHeight;
+    };
+    var observer = new IntersectionObserver(syncDock);
+    observer.observe(hero);
+    observer.observe(contact);
+    syncDock();
   }
 
-  /* Records assemble when they reach the viewport, not at load.
-     The hero card is already in view, so it still plays immediately. */
-  var records = document.querySelectorAll('.record-anim');
-  if (records.length && 'IntersectionObserver' in window) {
-    records.forEach(function (el) { el.classList.add('is-armed'); });
-    var recordsIO = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add('is-running');
-        recordsIO.unobserve(entry.target);
-      });
-    }, { rootMargin: '0px 0px -12% 0px' });
-    records.forEach(function (el) { recordsIO.observe(el); });
+  // One fictional entry, with no network calls or persisted state.
+  var advance = document.getElementById('advance');
+  if (advance) {
+    var reset = document.getElementById('restart');
+    var part = document.getElementById('part');
+    var status = document.getElementById('demo-state');
+    var stages = [
+      ['Fresh leaves', 'Draft · Waiting for your correction', 'Change to dried leaves'],
+      ['Dried leaves', 'Corrected · Ready to confirm', 'Confirm demo entry'],
+      ['Dried leaves', 'Confirmed · Try finding it six months later.', 'Find Efirin from October'],
+      ['Dried leaves', 'Found · Efirin, dried leaves · 14 October 2026', 'Try again']
+    ];
+    var current = 0;
+    function showStage(index) {
+      current = index;
+      part.textContent = stages[index][0];
+      status.textContent = stages[index][1];
+      advance.textContent = stages[index][2];
+      reset.hidden = index === 0 || index === stages.length - 1;
+    }
+    advance.addEventListener('click', function () {
+      showStage((current + 1) % stages.length);
+    });
+    reset.addEventListener('click', function () {
+      showStage(0);
+      advance.focus();
+    });
+    advance.parentElement.hidden = false;
   }
-
-  /* Placeholder endpoints stay honest until they are wired up */
-  var WA_URL = window.SANKO_WHATSAPP_URL || '';
-  document.querySelectorAll('[data-wa]').forEach(function (el) {
-    if (WA_URL) el.setAttribute('href', WA_URL);
-  });
 
   /* Forms post straight to PostgREST with the public anon key. Migration 016
      grants anon INSERT and no SELECT, so the row cannot be read back: asking for
@@ -105,9 +120,8 @@
       id: 'apply-form',
       table: 'test_applications',
       trap: 'company',
-      preview: 'Applications are not connected yet — your number was not sent or stored.',
       sending: 'Sending…',
-      done: 'Thank you. We review each application before granting access, and the Sanko agent will message you once your number is approved.',
+      done: 'Thank you. We review each application before granting access, and will contact you with next steps.',
       build: function (form) {
         var name = value(form, 'name');
         var phone = value(form, 'phone');
@@ -122,7 +136,6 @@
       id: 'partner-form',
       table: 'partnership_enquiries',
       trap: 'website',
-      preview: 'Form delivery is not connected yet — nothing was sent.',
       sending: 'Sending…',
       done: 'Thank you. We will come back to you at the address you gave.',
       build: function (form) {
@@ -144,7 +157,7 @@
 
   FORMS.forEach(function (spec) {
     var form = document.getElementById(spec.id);
-    if (!form) return;
+    if (!form || !DB_READY) return;
     var note = form.querySelector('.form-note');
     var button = form.querySelector('button[type="submit"]');
 
@@ -156,7 +169,6 @@
       /* A filled honeypot is a bot. Report success and post nothing. */
       if (value(form, spec.trap)) { say(spec.done); form.reset(); return; }
 
-      if (!DB_READY) { say(spec.preview); return; }
 
       var built = spec.build(form);
       if (built.error) { say(built.error); return; }
@@ -173,5 +185,6 @@
         if (button) button.disabled = false;
       });
     });
+    form.hidden = false;
   });
 })();

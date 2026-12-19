@@ -57,6 +57,9 @@ function scoreToolChoice(expect, calls) {
     t => called.includes(t) && !worked.has(t) && !mayRefuse.has(t)
   );
   const violations = forbidden.filter(t => called.includes(t));
+  if (expect.max_saves != null && called.filter(t => t === 'save_formulation').length > expect.max_saves) {
+    violations.push('too many save_formulation calls');
+  }
 
   return {
     passed: missing.length === 0 && refusedRequired.length === 0 && violations.length === 0,

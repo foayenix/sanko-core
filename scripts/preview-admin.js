@@ -102,8 +102,79 @@ fixture.governance = {
 };
 fixture.operator = { username: 'felix', ref: 'OP-4C21', legacy: false };
 
+// Landing sign-ups: one of each state, synthetic people only.
+fixture.signups = {
+  applications: [
+    { id: 'a-3', created_at: ago(35), name: 'Iya Funmi', phone_number: '+234 801 000 0003', intended_use: 'Herbalist in Abeokuta, documenting agbo recipes', approved_at: null, declined_at: null, decided_by: null, decision_note: null },
+    { id: 'a-2', created_at: ago(2_900), name: 'Chidi N.', phone_number: '+2348010000002', intended_use: null, approved_at: ago(1_400), declined_at: null, decided_by: 'OP-4C21', decision_note: null },
+    { id: 'a-1', created_at: ago(9_000), name: 'Test Bot', phone_number: '00000', intended_use: 'asdf', approved_at: null, declined_at: ago(8_000), decided_by: 'OP-4C21', decision_note: 'Spam' },
+  ],
+  enquiries: [
+    { id: 'q-2', created_at: ago(300), name: 'Dr. A. Example', email: 'a.example@example.org', organisation: 'Example University, Pharmacognosy', message: 'We run a medicinal-plant survey in Kwara and would like to discuss sharing vernacular names.', responded_at: null, responded_by: null },
+    { id: 'q-1', created_at: ago(20_000), name: 'B. Sample', email: 'b@example.com', organisation: null, message: null, responded_at: ago(19_000), responded_by: 'OP-4C21' },
+  ],
+  counts: { applications: 3, pending: 1, enquiries: 2, unanswered: 1 },
+  limit: 500,
+  attribution: true,
+};
+
+const reviewExamples = [
+  { id: 'demo-1', submitted_at: ago(310), submitted_by: 'OP-DEMO', code: 'FM-00245', field: 'notes',
+    before: 'Fresh leaves', after: 'Dried leaves', note: 'The fictional speaker repeated “dried” at the end of the recording.' },
+  { id: 'demo-2', submitted_at: ago(85), submitted_by: 'OP-DEMO',
+    plant: { local_name: 'Ẹ̀fínrín', botanical: 'Ocimum gratissimum', language: 'Yorùbá', region: 'Ogun',
+      source: 'Fictional herbarium exercise. Confirm the specimen and citation before any release.' } },
+  { id: 'demo-3', submitted_at: ago(510), submitted_by: 'OP-DEMO', code: 'FM-00246', field: 'notes',
+    before: 'Leaf', after: 'Young leaf', decision: 'returned', reason: 'Confirm the wording with the speaker first.',
+    decided_by: fixture.operator.ref, decided_at: ago(370) },
+];
+function snapshot() {
+  const pending = reviewExamples.filter(r => !r.decision).sort((a,b) => a.submitted_at.localeCompare(b.submitted_at));
+  const recent = reviewExamples.filter(r => r.decision).sort((a,b) => b.decided_at.localeCompare(a.decided_at));
+  const summary = r => ({ ...r, short_code: r.code, local_name: r.plant?.local_name });
+  return { ...fixture, approvals: { state: 'ready', pending: pending.map(summary), recent: recent.map(summary), total: pending.length } };
+}
+function exampleRecord(code) {
+  const r = fixture.formulations.find(f => f.short_code === code);
+  return { condition_std: r?.condition_std, condition_local: r?.condition_local, plants: [{ local_name: 'Example leaf' }],
+    preparation: null, dosage: null, notes: 'Fresh leaves' };
+}
+app.post(['/admin/api/owner/:action', '/admin/api/review/correction'], express.json(), (req,res) => {
+  const body = req.body;
+  const row = reviewExamples.find(r => r.id === body.id);
+  if (req.params.action === 'record') return res.json(exampleRecord(body.code));
+  const { citation, context } = require('../src/atlasReview');
+  if (req.params.action === 'atlas') {
+    const plant = citation(body.atlas);
+    return plant ? res.json(plant) : res.status(400).json({error:'Copy a current Atlas citation.'});
+  }
+  if (req.params.action === 'detail') {
+    if (!row?.plant) return res.json(row);
+    const lessons = reviewExamples.filter(r => r !== row && r.decision && r.plant &&
+      JSON.stringify(context(r.plant)) === JSON.stringify(context(row.plant))).reverse().slice(0,5);
+    return res.json({...row, lessons, original:citation(row.plant.atlas)?.source});
+  }
+  if (req.params.action === 'decision') {
+    if (!row || row.decision) return res.sendStatus(409);
+    Object.assign(row, { decision: body.decision, reason: body.reason, decided_by: fixture.operator.ref, decided_at: ago(0) });
+  } else {
+    reviewExamples.push({ id: 'demo-' + (reviewExamples.length + 1), submitted_by: fixture.operator.ref, submitted_at: ago(0),
+      ...(req.params.action === 'plant' ? { plant: body } : { code: body.short_code, field: body.field, before: exampleRecord(body.short_code)[body.field], after: body.after_value, note: body.note }) });
+  }
+  res.json({ ok: true });
+});
+
 app.use('/admin/assets', express.static(path.join(__dirname, '..', 'sanko-landing page', 'public', 'fonts')));
-app.get('/admin', (_req, res) => res.type('html').send(renderAdminPage(fixture)));
+app.get('/admin', (_req, res) => res.type('html').send(renderAdminPage(snapshot())));
+
+// Decisions in the preview change nothing durable; they echo what the server would.
+app.post('/admin/api/signups/applications/:id/decision', express.json(), (req, res) => {
+  const at = new Date().toISOString();
+  res.json({ ok: true, id: req.params.id, decided_by: fixture.operator.ref, approved_at: req.body.decision === 'approve' ? at : null, declined_at: req.body.decision === 'decline' ? at : null });
+});
+app.post('/admin/api/signups/enquiries/:id/responded', (req, res) => {
+  res.json({ ok: true, id: req.params.id, responded_at: new Date().toISOString(), responded_by: fixture.operator.ref });
+});
 
 // The reading editor asks for the archived source. In the preview there is no
 // bucket, so it gets a drawn stand-in — a page-shaped image is the point of the
@@ -125,4 +196,6 @@ app.get('/admin/preview/page.svg', (_req, res) => {
 app.get('/simulator', (_req, res) => res.type('html').send('<p>Sanko simulator preview</p>'));
 
 const port = Number(process.env.ADMIN_PREVIEW_PORT || process.env.PORT || 4174);
-app.listen(port, '127.0.0.1', () => console.log(`Admin preview: http://127.0.0.1:${port}/admin`));
+if (require.main === module) app.listen(port, '127.0.0.1', () => console.log(`Admin preview: http://127.0.0.1:${port}/admin`));
+
+module.exports = { snapshot, exampleRecord, reviewExamples };

@@ -165,10 +165,16 @@ const TOOLS = [
   },
   {
     name: 'list_formulations',
-    description: 'List the practitioner\'s most recent saved formulations, newest first.',
+    description: 'Search the whole private Vault by keywords or date, newest first. Without filters, list recent records.',
     input_schema: {
       type: 'object',
-      properties: { limit: { type: 'number', minimum: 1, maximum: 25, description: 'Default 10, max 25.' } },
+      properties: {
+        query: { type: 'string', minLength: 1, maxLength: 160, description: 'Plant names, parts, condition, preparation or notes. All words must match. Accents optional.' },
+        from: { type: 'string', format: 'date', description: 'First saved date, inclusive YYYY-MM-DD (UTC).' },
+        to: { type: 'string', format: 'date', description: 'Last saved date, inclusive YYYY-MM-DD (UTC).' },
+        offset: { type: 'number', integer: true, minimum: 0, maximum: 2147483647, description: 'Use next_offset to see further matches.' },
+        limit: { type: 'number', integer: true, minimum: 1, maximum: 25, description: 'Default 10, max 25.' },
+      },
     },
   },
   {
@@ -453,14 +459,14 @@ const EXECUTORS = {
     return { ok: true, accepted: false, note: 'Recorded. Nothing changes for them and it will not be raised again.' };
   },
 
-  async save_formulation(input, { practitioner, sourceMediaId = null }) {
+  async save_formulation(input, { practitioner, sourceMediaId = null, localOnly = false }) {
     // Botanical names are resolved here, from the index, or not at all — the
     // same rule save_specimen has always had. Before this the model supplied
     // them from a copy of the index pasted into its prompt, which asked it to
     // recall 442 mappings from context and write the answer into a permanent
     // record. A name it half-remembered was indistinguishable, in the stored
     // row, from one it read correctly.
-    const plants = input.plants.map(resolveBotanical);
+    const plants = input.plants.map(p => resolveBotanical(p,localOnly));
     const pendingIsFresh = practitioner.pending_source_media_id &&
       practitioner.pending_source_media_at &&
       Date.now() - new Date(practitioner.pending_source_media_at).getTime() <= 24 * 60 * 60 * 1000;
@@ -543,10 +549,18 @@ const EXECUTORS = {
 
   async list_formulations(input, { practitioner }) {
     const limit = _clamp(input.limit, 10, 1, 25);
-    const rows = await db.listFormulations(practitioner.id, limit);
+    if (input.from && input.to && input.from > input.to) {
+      return { ok: false, error: 'The first date must be on or before the last date.' };
+    }
+    if (input.query && !/[\p{L}\p{N}]/u.test(input.query)) {
+      return { ok: false, error: 'Please provide a plant name or other search words.' };
+    }
+    const matches = await db.searchVault(practitioner.id, input, limit + 1);
+    const rows = matches.slice(0, limit);
     await db.writeAuditEvent({ subject_id: practitioner.id, actor_id: practitioner.id, action: 'read', resource_type: 'formulations', metadata: { count: rows.length } });
     return {
       count: rows.length,
+      next_offset: matches.length > limit ? (input.offset ?? 0) + limit : null,
       formulations: rows.map(r => ({
         short_code: r.short_code,
         condition: r.condition_std || r.condition_local || 'unspecified',
@@ -573,7 +587,7 @@ const EXECUTORS = {
     };
   },
 
-  async update_formulation(input, { practitioner, readRecords }) {
+  async update_formulation(input, { practitioner, readRecords, reviewed, localOnly = false }) {
     const row = await db.getFormulationByShortCode(input.short_code, practitioner.id);
     if (!row) return { ok: false, error: `No formulation ${input.short_code} in this Vault.` };
 
@@ -613,7 +627,16 @@ const EXECUTORS = {
     // input.plants through unchanged would strip the botanical names off a
     // record every time a practitioner corrected a quantity, because the model
     // no longer supplies them.
-    if (input.plants !== undefined) input.plants = input.plants.map(resolveBotanical);
+    if (input.plants !== undefined) input.plants = input.plants.map(p => resolveBotanical(p,localOnly));
+    if (reviewed) {
+      const after = Object.fromEntries(FIELDS.filter(k => input[k] !== undefined).map(k => [k,input[k]]));
+      const ok = await db.applyReviewedEdit(practitioner.id,reviewed.details.record,reviewed.before,after,
+        reviewed.details.model,reviewed.details.provider);
+      if (!ok) return {ok:false,error:'This record changed during review.'};
+      await db.logEvent({ practitioner_id:practitioner.id,event_type:'formulation_edited',
+        payload:{short_code:row.short_code,fields:Object.keys(after)} });
+      return {ok:true,short_code:row.short_code,updated_fields:Object.keys(after),replaced:reviewed.before};
+    }
     const changed = [];
     // What each field held before this call. Handed back to the agent so it can
     // tell the practitioner what it wrote over in the words of the old record —
@@ -879,7 +902,7 @@ const EXECUTORS = {
   //      carries, and it stays null when that index cannot place the name. A
   //      null binomial is a question for a reviewer. A guessed one is a lie with
   //      a species name on it.
-  async save_specimen(input, { practitioner, sourceMediaId = null, currentUserText = '' }) {
+  async save_specimen(input, { practitioner, sourceMediaId = null, currentUserText = '', localOnly = false }) {
     const pendingIsFresh = practitioner.pending_source_media_id &&
       practitioner.pending_source_media_at &&
       Date.now() - new Date(practitioner.pending_source_media_at).getTime() <= 24 * 60 * 60 * 1000;
@@ -906,7 +929,7 @@ const EXECUTORS = {
     const local_name = input.local_name.trim();
     const normalised = plantLookup.normalizeLocalName(local_name);
     // Resolved in code, from the index, or not at all.
-    const entry = plantLookup.lookup(local_name);
+    const entry = localOnly ? null : plantLookup.lookup(local_name);
     const botanical = entry?.botanical ?? null;
 
     const specimen = await db.saveSpecimen({
@@ -957,12 +980,12 @@ const EXECUTORS = {
       botanical,
       common_english: entry?.common_english ?? null,
       already_recorded: specimen.duplicate === true,
-      identification: botanical
+      identification: localOnly ? 'withheld' : botanical
         ? 'matched'
         : entry
           ? 'ambiguous'
           : 'unknown',
-      note: botanical
+      note: localOnly ? 'Local name retained. Botanical identification left open for review.' : botanical
         ? `Recorded. Sanko's index maps "${local_name}" to ${botanical}. That mapping comes from published sources, not from the photo — say it as what the name usually means, not as what this plant is.`
         : entry
           ? `Recorded. "${local_name}" is a name used for more than one plant, so Sanko cannot say which this is and neither can you. Thank them; do not pick a species.`
@@ -1069,8 +1092,8 @@ function selectTools(profile = process.env.AGENT_TOOLS ?? 'vault') {
 // Everything botanical comes from here, so `botanical_source` is either
 // 'plant_index' or nothing at all; there is no path that writes a binomial the
 // index did not supply.
-function resolveBotanical(plant) {
-  const entry = plantLookup.lookup(plant.local_name);
+function resolveBotanical(plant, localOnly = false) {
+  const entry = localOnly ? null : plantLookup.lookup(plant.local_name);
   const botanical = entry?.botanical ?? null;
   return {
     ...plant,
@@ -1220,6 +1243,7 @@ async function executeTool(name, input, context = {}) {
     return { ok: false, error: `Invalid ${name} input: ${errors.join('; ')}` };
   }
   try {
+    if (context.propose) return await context.propose(name, input ?? {}, context);
     return await executor(input ?? {}, context);
   } catch (err) {
     log.error('agent.tool_failed', { tool: name, error: err.message });
@@ -1227,4 +1251,4 @@ async function executeTool(name, input, context = {}) {
   }
 }
 
-module.exports = { TOOLS, EXECUTORS, executeTool, selectTools, VAULT_ONLY, PATIENT_TOOLS, DELETE_CONFIRMATION, UNREAD_MARKER, _unreadMarkers, _saidByPractitioner };
+module.exports = { _normalisePatientPhone, resolveBotanical, TOOLS, EXECUTORS, executeTool, selectTools, VAULT_ONLY, PATIENT_TOOLS, DELETE_CONFIRMATION, UNREAD_MARKER, _unreadMarkers, _saidByPractitioner };

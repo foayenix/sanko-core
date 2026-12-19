@@ -24,6 +24,7 @@
 // outside, which is why the reading is now an explicit step with its own row.
 
 const axios = require('axios');
+const policy = require('./localPolicy');
 const Anthropic = require('@anthropic-ai/sdk');
 
 const { env, envNumber } = require('../utils/env');
@@ -249,6 +250,8 @@ function _confidence(text) {
 }
 
 async function _viaOllama(base64, mimeType, model) {
+  if (policy.strict() && !(await policy.inspectModel(OLLAMA_BASE_URL, model)).includes('vision'))
+    throw new Error('Expected an installed local vision model');
   const { data } = await axios.post(
     `${OLLAMA_BASE_URL}/api/chat`,
     {
@@ -260,13 +263,14 @@ async function _viaOllama(base64, mimeType, model) {
       // correction recorded against one reading grades a different one.
       options: { temperature: 0 },
     },
-    { timeout: TIMEOUT_MS }
+    { timeout: TIMEOUT_MS, ...policy.inference(OLLAMA_BASE_URL, model) }
   );
   return data?.message?.content ?? '';
 }
 
 let _anthropic;
 async function _viaAnthropic(base64, mimeType, model) {
+  if (policy.strict()) throw new Error('Hosted vision disabled');
   if (!_anthropic) _anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
   const response = await _anthropic.messages.create({
     model,

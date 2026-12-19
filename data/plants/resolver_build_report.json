@@ -1,6 +1,6 @@
 {
   "built_at": "2026-11-18",
-  "pages_written": 1513,
+  "pages_written": 1514,
   "vernacular_rows_considered": 1382,
   "vernacular_rows_published": 1223,
   "unique_names_published": 1042,
@@ -75,6 +75,16 @@
     {
       "id": "wikidata-vernacular-candidates",
       "ingestion_status": "discovery_only",
+      "publication_status": "active"
+    },
+    {
+      "id": "anpdb-african-natural-products",
+      "ingestion_status": "reference_only",
+      "publication_status": "active"
+    },
+    {
+      "id": "anses-2019-sa-0155-herbal-supplements",
+      "ingestion_status": "reference_only",
       "publication_status": "active"
     }
   ],

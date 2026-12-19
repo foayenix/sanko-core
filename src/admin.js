@@ -1,9 +1,5 @@
-// Private Sanko control room at /admin.
-//
-// The current Basic Authentication remains an interim gate. Sensitive actions in
-// the control room are intentionally presented as review workflows, not wired
-// mutations, until allowlisted admin accounts and step-up authentication exist.
-
+// Private control room. New editorial decisions require a named owner.
+const ownerReview = require('./ownerReview');
 const express = require('express');
 const log = require('./utils/log');
 const fs = require('fs');
@@ -13,6 +9,7 @@ const { requireAuth } = require('./utils/basicAuth');
 // shared module object to run the whole room against an in-memory store, and a
 // destructured reference would keep pointing at the real one.
 const db = require('./services/supabase');
+const botQuality = require('./agent/quality');
 const { renderAdminPage } = require('./adminPage');
 const governance = require('./services/governance');
 const { BACKUP_DIR } = require('../scripts/backup');
@@ -26,9 +23,11 @@ router.use('/assets', express.static(path.join(__dirname, '..', 'sanko-landing p
   maxAge: '7d',
 }));
 
+router.use('/library', require('./library/router').library(auth));
+
 router.get('/', auth, async (req, res) => {
   try {
-    const [counts, practitioners, formulations, flagged, usage, corrections, quality, transcripts] = await Promise.all([
+    const [counts, practitioners, formulations, flagged, usage, corrections, quality, transcripts, feedback, approvals] = await Promise.all([
       db.adminGetCounts(),
       db.adminGetPractitioners(),
       db.adminGetFormulations(),
@@ -43,13 +42,22 @@ router.get('/', auth, async (req, res) => {
       }),
       db.adminGetTranscriptQueue({ limit: 50 }).catch(err => {
         log.warn('admin.transcript_queue_unavailable', { error: err.message, hint: 'apply supabase/011' });
-        return [];
+        return null;
       }),
+      botQuality.review().catch(() => null),
+      ownerReview.snapshot(req.operator),
     ]);
+    // Separate from the batch above so a missing 016 costs the Sign-ups view
+    // and nothing else.
+    const signups = await db.adminGetSignups().catch(err => {
+      log.warn('admin.signups_unavailable', { error: err.message, hint: 'apply supabase/016 and 028' });
+      return null;
+    });
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     res.send(renderAdminPage({
+      approvals,
       counts,
       practitioners,
       formulations,
@@ -57,12 +65,13 @@ router.get('/', auth, async (req, res) => {
       usage,
       corrections,
       quality,
-      transcripts,
+      transcripts: transcripts ?? [],
+      signups,
       evaluation: latestEvalResult(),
       backup: backupStatus(),
       governance: await governanceStatus(),
       operator: req.operator ?? null,
-      runtime: _runtimeStatus(),
+      runtime: { ..._runtimeStatus(), feedback, readingsUnavailable: !transcripts },
     }));
   } catch (err) {
     log.error('admin.page_failed', { error: err.message });
@@ -92,7 +101,8 @@ function guard(req, res, next) {
   // every correction and plant confirmation was unfalsifiable the moment a second
   // person had the password.
   if (!req.operator?.ref) return res.status(401).json({ error: 'No authenticated operator on this request.' });
-  if (req.body && 'reviewer_ref' in req.body && req.body.reviewer_ref !== req.operator.ref) {
+  if (req.body && (typeof req.body !== 'object' || Array.isArray(req.body))) return res.status(400).json({ error: 'Expected a JSON object.' });
+  if (req.body && typeof req.body === 'object' && 'reviewer_ref' in req.body && req.body.reviewer_ref !== req.operator.ref) {
     return res.status(400).json({
       error: 'reviewer_ref is taken from your account, not from the request. Remove it.',
     });
@@ -100,23 +110,28 @@ function guard(req, res, next) {
   next();
 }
 
-const REVIEWABLE_FIELDS = ['condition_local', 'condition_std', 'plants', 'preparation', 'dosage', 'notes'];
+router.use('/field', require('./field/router').ownerRoom(auth));
+router.use('/mail', require('./mail/router').mail(auth));
+ownerReview.install(router, auth, json, guard);
+const REVIEWABLE_FIELDS = ownerReview.fields;
 
 // Records a proposed correction. It deliberately does not change the record —
 // see recordAdminReview for why.
 router.post('/api/review/correction', auth, json, guard, async (req, res) => {
-  const { short_code, field, after_value, note } = req.body ?? {};
+  const { short_code, field, after_value, note, expected_before } = req.body ?? {};
   const reviewer_ref = req.operator.ref;
+  if (typeof short_code !== 'string' || !/^FM-[0-9]{5,12}$/.test(short_code)) return res.status(400).json({ error: 'Invalid formulation code.' });
   if (!REVIEWABLE_FIELDS.includes(field)) {
     return res.status(400).json({ error: `field must be one of ${REVIEWABLE_FIELDS.join(', ')}` });
   }
-  if (after_value === undefined || after_value === null || after_value === '') {
+  if (after_value === undefined || after_value === null || (typeof after_value === 'string' && !after_value.trim())) {
     return res.status(400).json({ error: 'after_value is required.' });
   }
   try {
-    const result = await db.recordAdminReview({ short_code, field, after: after_value, reviewer_ref, note: note || null });
+    const result = await db.recordAdminReview({ short_code, field, expected_before, after: after_value, reviewer_ref, note: note || null });
     res.json({ ok: true, ...result, recorded: 'proposal', note: 'The practitioner record was not changed.' });
   } catch (err) {
+    if (err.code === 'FIELD_CHANGED') return res.status(409).json({ error: 'The field has changed. Reopen the record before submitting.' });
     log.warn('admin.review_rejected', { error: err.message });
     res.status(400).json({ error: err.message });
   }
@@ -134,6 +149,44 @@ router.post('/api/review/transcript', auth, json, guard, async (req, res) => {
   } catch (err) {
     log.warn('admin.transcript_review_rejected', { error: err.message });
     res.status(400).json({ error: err.message });
+  }
+});
+
+// ─── landing sign-ups ─────────────────────────────────────────────────────────
+//
+// Decisions on what the landing forms collected. Same guards as every other
+// write: Basic Auth, the custom header, and attribution from the account.
+
+function signupError(res, err, event) {
+  if (err.code === 'SIGNUP_CONFLICT') return res.status(409).json({ error: err.message });
+  log.warn(event, { error: err.message });
+  return res.status(400).json({ error: 'The decision was not saved. Check that migration 028 is applied, then try again.' });
+}
+
+router.post('/api/signups/applications/:id/decision', auth, json, guard, async (req, res) => {
+  const { decision, note } = req.body ?? {};
+  if (!['approve', 'decline'].includes(decision)) {
+    return res.status(400).json({ error: "decision must be 'approve' or 'decline'." });
+  }
+  if (note != null && (typeof note !== 'string' || note.length > 1000)) {
+    return res.status(400).json({ error: 'note must be text of at most 1,000 characters.' });
+  }
+  try {
+    const result = await db.recordApplicationDecision({
+      id: req.params.id, decision, reviewer_ref: req.operator.ref, note: note?.trim() || null,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    signupError(res, err, 'admin.application_decision_rejected');
+  }
+});
+
+router.post('/api/signups/enquiries/:id/responded', auth, json, guard, async (req, res) => {
+  try {
+    const result = await db.recordEnquiryResponse({ id: req.params.id, reviewer_ref: req.operator.ref });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    signupError(res, err, 'admin.enquiry_response_rejected');
   }
 });
 
@@ -227,9 +280,11 @@ function latestEvalResult() {
 function _runtimeStatus() {
   return {
     llmProvider: process.env.LLM_PROVIDER || 'ollama',
-    llmModel: process.env.OLLAMA_MODEL || process.env.AGENT_MODEL || 'Not configured',
+    llmModel: require('./services/llm').modelName(),
     whisperBackend: process.env.WHISPER_BACKEND || 'cli',
-    whisperModel: process.env.WHISPER_CLI_MODEL || process.env.WHISPER_MODEL || 'Not configured',
+    whisperModel: process.env.WHISPER_BACKEND?.trim().toLowerCase() === 'http'
+      ? process.env.WHISPER_MODEL || 'whisper-1' : process.env.WHISPER_CLI_MODEL || 'medium',
+    lab: require('./services/modelLab').status(),
     // Reading the prompt hash here means the room reports the prompt this
     // process actually loaded, not one inferred from the file on disk later.
     promptVersion: promptVersion(),

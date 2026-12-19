@@ -1,8 +1,22 @@
 # Sanko Core
 
+[Knowledge lives on — delivery plan](docs/KNOWLEDGE_LIVES_ON.md) · [Branch review](docs/BRANCH_REVIEW.md)
+
 WhatsApp AI agent for African traditional medicine practitioners. Practitioners talk
 to it in English, Yorùbá, Igbo, Hausa or Pidgin — by text, voice note or photo — and it
-documents their herbal formulations and tracks the patients they treat.
+documents their herbal formulations. Patient tracking requires separate activation.
+Care and evidence previews use fictional records.
+
+## Knowledge lives on
+
+[Home server, Vault handovers and Model Lab](docs/LOCAL_AI.md) · [Atlas research names](docs/ATLAS_RESEARCH.md)
+
+- Run `git fetch origin --prune` and `node scripts/branch-review.js` to inspect the remote branches. The report never deletes branches.
+- Apply migrations through 030 before running this agent. Check the [027 conflict](docs/BRANCH_REVIEW.md) first on an existing database.
+- Ask for older Vault records by name, keywords or UTC date range. The agent pages through active records belonging to the caller.
+- The private [handbook](sanko-landing%20page/public/handbook/index.html) reads an account export in the browser. Select entries and print or save as PDF. Treat exports and printouts as confidential.
+- Website enquiries default to email until [form delivery is configured](docs/LANDING_SIGNUPS.md).
+
 
 This is the sole development repository for Sanko. `foayenix/sanko-vault` is
 historical reference only; open all new branches and pull requests here.
@@ -92,7 +106,10 @@ phone.
 npm run dev
 ```
 
-Open `http://localhost:3000/simulator` and talk to the agent. Nothing leaves the box.
+Open `http://localhost:3000/simulator` with an operator account. Try `/help`,
+`/recent` and `/feedback` using fictional data. The simulator uses the configured
+database and model. See [Bot feedback and daily review](docs/BOT_QUALITY.md)
+for the optional home-server test loop and its privacy boundaries.
 
 ## Trying the agent on WhatsApp with Baileys
 
@@ -643,6 +660,11 @@ Run the migrations in order in the Supabase SQL editor:
 016_landing_enquiries.sql                   ← public form submissions
 018_specimens.sql                           ← practitioner-named plant photographs
 019_inbound_message_recovery.sql            ← inbound payloads + recovery of unfinished turns
+…
+028_landing_enquiry_decisions.sql           ← attributed sign-up decisions, narrower anon insert
+029_vault_search.sql                        ← scoped Vault search
+030_agent_handover.sql                      ← optional assistant continuity
+031_owner_reviews.sql                       ← owner inbox and editorial decisions
 ```
 
 `npm run migrate:status` shows what is applied and what is not. Migration 017 is
@@ -706,6 +728,12 @@ attributes nothing. Passwords are scrypt-hashed into `ADMIN_ACCOUNTS`, so `.env`
 never holds a usable one. The old single `ADMIN_PASSWORD` still works but marks
 its actions `OP-LEGACY` and says so in the control room; remove it once every
 operator has an entry.
+
+### Owner Control Room
+
+Use `npm run preview:admin` for a fictional walkthrough on loopback. The private
+application runs at `/admin` on the backend. See [owner setup and approval
+boundaries](docs/OWNER_CONTROL_ROOM.md) before connecting the production database.
 
 ### Logging and alerting
 
@@ -927,3 +955,6 @@ Both portals also need migration `025_portal_rate_limits.sql` and a
 Use `npm run test:evidence` with a dedicated local `EVIDENCE_TEST_DB_URL`, or
 `npm run preview:evidence` for the fictional browser flow. Both create isolated
 throwaway databases; neither invokes live Auth, WhatsApp or a model.
+`EVIDENCE_TEST_DB_URL` must be a loopback Postgres 16 where you can create
+databases; both create the Supabase roles (`anon`, `authenticated`,
+`service_role`) if they are missing.

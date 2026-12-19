@@ -17,7 +17,7 @@ function installFakeDb() {
     patients: [],
     treatments: [],
     events: [],
-    agentMessages: [],
+    agentMessages: [], reviews: [],
     corrections: [],
     audit: [],
     media: [],
@@ -27,6 +27,8 @@ function installFakeDb() {
     turnLocks: new Map(),
     knowledgeUse: [],
     knowledgeUseContributors: [],
+    testApplications: [],
+    partnershipEnquiries: [],
   };
   const seq = { fm: 0, pt: 0, tx: 0, sp: 0, id: 0 };
   const uid = () => `id-${++seq.id}`;
@@ -34,6 +36,29 @@ function installFakeDb() {
   const now = () => new Date().toISOString();
 
   Object.assign(real, {
+    async practitionerReview(id,channel,action,code,draft,reason) {
+      const rows=store.reviews.filter(r=>r.id===id && r.channel===channel);
+      const old=rows.find(r=>r.draft);
+      if (old && old.expires<=Date.now()) old.draft=null;
+      if (action==='stage'||action==='clear') {
+        if (old) old.draft=null;
+        if (!draft) return null;
+        store.reviews.push({id,channel,code,topic:draft.topic,draft:structuredClone(draft),expires:Date.now()+600000});
+        return rows.filter(r=>r.topic && r.topic===draft.topic && r.reason).map(r=>r.reason).reverse().slice(0,3);
+      }
+      if (!old?.draft || old.code!==code) return null;
+      const pending=old.draft;
+      Object.assign(old,{draft:null,decision:action,reason:old.topic?reason:null});
+      return pending;
+    },
+    async applyReviewedEdit(id,record,before,after) {
+      const row=store.formulations.find(r=>r.practitioner_id===id && r.id===record);
+      if (!row || Object.keys(after).some(k=>!require('node:util').isDeepStrictEqual(row[k]??null,before[k]))) return false;
+      for (const field of Object.keys(after)) await real.recordCorrection({practitioner_id:id, formulation_id:record,
+        field,before:before[field],after:after[field],source:'practitioner_edit'});
+      Object.assign(row,after);
+      return true;
+    },
     getClient() {
       return { async rpc(name, args) {
         if (name !== 'care_channel_route') throw new Error('Unsupported fake RPC');
@@ -136,8 +161,12 @@ function installFakeDb() {
     },
 
     // ── events ──
+    async botQualityEvents(since) {
+      return { rows: store.events.filter(e => e.event_type === 'bot_quality' && e.created_at >= since), truncated: false };
+    },
     async logEvent({ practitioner_id, event_type, payload }) {
       store.events.push({ practitioner_id, event_type, payload, created_at: now() });
+      return true;
     },
 
     // ── practitioners ──
@@ -212,11 +241,19 @@ function installFakeDb() {
       }
       return row;
     },
-    async listFormulations(practitioner_id, limit = 10) {
-      return store.formulations
-        .filter(f => f.practitioner_id === practitioner_id && f.status === 'active')
-        .slice(-limit)
-        .reverse();
+    async searchVault(owner, { query = '', from, to, offset = 0 }, limit) {
+      const fold = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const words = fold(query).trim().split(/\s+/);
+      return store.formulations.filter(f => {
+        const date = f.created_at.slice(0, 10);
+        if (f.practitioner_id !== owner || f.status !== 'active' ||
+            (from && date < from) || (to && date > to)) return false;
+        const text = fold([f.short_code, f.condition_local, f.condition_std, f.notes,
+          f.preparation?.method, f.preparation?.medium,
+          ...f.plants.flatMap(p => [p.local_name, p.botanical, p.common_english, p.part_used])].join(' '));
+        return words.every(word => text.includes(word));
+      }).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.short_code.localeCompare(a.short_code))
+        .slice(offset, offset + limit);
     },
     async getFormulationByShortCode(short_code, practitioner_id) {
       return store.formulations.find(
@@ -365,10 +402,14 @@ function installFakeDb() {
     },
 
     // ── agent memory ──
-    async appendAgentMessages(practitioner_id, messages) {
+    async loadHandover(practitioner_id) {
+      return store.agentMessages.findLast(m => m.practitioner_id === practitioner_id) ?? null;
+    },
+    async appendAgentMessages(practitioner_id, messages, handover = null) {
       for (const m of messages) {
         store.agentMessages.push({
           practitioner_id,
+          handover: m === messages.at(-1) ? handover : null,
           role: m.role,
           content: typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content,
           created_at: now(),
@@ -624,6 +665,35 @@ function installFakeDb() {
         .reverse()
         .slice(0, limit);
     },
+    // ── landing sign-ups (016, 028) ──
+    async adminGetSignups() {
+      const newest = rows => rows.slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+      return {
+        applications: newest(store.testApplications),
+        enquiries: newest(store.partnershipEnquiries),
+        counts: {
+          applications: store.testApplications.length,
+          pending: store.testApplications.filter(r => !r.approved_at && !r.declined_at).length,
+          enquiries: store.partnershipEnquiries.length,
+          unanswered: store.partnershipEnquiries.filter(r => !r.responded_at).length,
+        },
+        limit: 500,
+        attribution: true,
+      };
+    },
+    async recordApplicationDecision({ id, decision, reviewer_ref, note = null }) {
+      if (!['approve', 'decline'].includes(decision)) throw new Error("decision must be 'approve' or 'decline'.");
+      const row = store.testApplications.find(r => r.id === id && !r.approved_at && !r.declined_at);
+      if (!row) throw Object.assign(new Error('That application was not found or has already been decided.'), { code: 'SIGNUP_CONFLICT' });
+      Object.assign(row, { decided_by: reviewer_ref, decision_note: note, [decision === 'approve' ? 'approved_at' : 'declined_at']: now() });
+      return { ...row };
+    },
+    async recordEnquiryResponse({ id, reviewer_ref }) {
+      const row = store.partnershipEnquiries.find(r => r.id === id && !r.responded_at);
+      if (!row) throw Object.assign(new Error('That enquiry was not found or is already marked answered.'), { code: 'SIGNUP_CONFLICT' });
+      Object.assign(row, { responded_at: now(), responded_by: reviewer_ref });
+      return { id: row.id, responded_at: row.responded_at, responded_by: row.responded_by };
+    },
     async uploadPhoto(practitioner_id, buffer, mimeType) {
       const path = `photos/${practitioner_id}/${store.uploads.length}.jpg`;
       store.uploads.push({ path, bytes: buffer.length, mimeType });
@@ -655,6 +725,24 @@ function installFakeDb() {
       row.registered_at = row.display_name && row.region ? now() : null;
     }
     store.practitioners.push(row);
+    return row;
+  };
+  store.seedApplication = (overrides = {}) => {
+    const row = {
+      id: uid(), created_at: now(), name: 'Iya Agba', phone_number: '+2348011112222',
+      intended_use: 'Documenting family remedies', approved_at: null, declined_at: null,
+      decided_by: null, decision_note: null, ...overrides,
+    };
+    store.testApplications.push(row);
+    return row;
+  };
+  store.seedEnquiry = (overrides = {}) => {
+    const row = {
+      id: uid(), created_at: now(), name: 'Dr. Example', email: 'partner@example.org',
+      organisation: 'Example Institute', message: 'We would like to talk.',
+      responded_at: null, responded_by: null, ...overrides,
+    };
+    store.partnershipEnquiries.push(row);
     return row;
   };
   store.eventsOfType = type => store.events.filter(e => e.event_type === type);

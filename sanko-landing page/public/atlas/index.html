@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sanko Atlas · African plant names and sources</title>
+<meta name="description" content="Search African botanical and local names. Trace a spelling to a paper, table and specimen code, or consult the Nigerian plant catalogue.">
+<link rel="canonical" href="https://www.sanko.africa/atlas/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/editorial.css">
+
+<link rel="stylesheet" href="/atlas/atlas.css">
+<script defer src="/atlas/atlas.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="masthead">
+  <a class="lockup" href="/">
+    <svg viewBox="0 0 75 81" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M0 0H39L49 11V28H75V57H49V81H0Z M19 14H31V27H19Z"/></svg>
+    <span>Sanko</span>
+  </a>
+  <nav aria-label="Primary">
+    <a href="/about/">Story</a>
+    <a href="/practitioners/">Vault</a>
+    <a href="/partners/">Partners</a>
+    <a href="/atlas/">Atlas</a>
+    <a href="/privacy/">Privacy</a>
+  </nav>
+</header>
+
+<main id="main">
+<div class="intro">
+  <p class="eyebrow">Sanko Atlas &nbsp; / &nbsp; African plant research</p>
+  <h1>Follow a name to its source.</h1>
+  <p class="lead">Compare local names and find the paper behind each record.</p>
+</div>
+<section aria-label="Plant search" id="explore" hidden>
+  <div class="scope" role="group" aria-label="Collection">
+    <button id="research" aria-pressed="true">Research names <span></span></button>
+    <button id="catalogue" aria-pressed="false">Nigerian catalogue <span></span></button>
+  </div>
+  <p id="context"></p>
+  <label for="query" class="eyebrow">Search this collection</label>
+  <div class="search">
+    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
+    <input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="Plant, local name, author or specimen code">
+    <button id="clear" type="button">Reset</button>
+  </div>
+  <div id="examples">Try <button>Faru</button><button>Garcinia kola</button><button>Efirin</button></div>
+  <div class="actions" id="actions">
+    <button id="options" aria-expanded="false" aria-controls="filters">Filter names +</button>
+    <a id="shortlist" href="#nigeria">Nigerian leads with codes</a>
+  </div>
+  <div id="filters" hidden>
+    <label>Study setting<select id="country"><option value="">All countries</option></select></label>
+    <label>Language as printed<select id="language"><option value="">All languages</option></select></label>
+    <label>Catalogue comparison<select id="status"><option value="">All spellings</option><option value="unmatched">No exact match</option><option value="similar">One letter apart</option><option value="identical">Same accepted spelling</option><option value="alias">Other published spelling</option></select></label>
+    <label class="tick"><input id="voucher" type="checkbox"> With a specimen code</label>
+  </div>
+  <div class="bar"><strong id="counter" role="status" aria-live="polite"></strong><a href="#sources" id="sourceLink">Papers ↓</a></div>
+  <button id="export" hidden>Export these research rows (.csv)</button>
+  <div id="results"></div>
+  <button id="more" class="next">Show more</button>
+</section>
+<p id="loading" role="status">Loading the research index…</p>
+<noscript><p>Interactive search needs JavaScript. Browse the <a href="/plants/">Nigerian catalogue</a> or open the <a href="/atlas/papers.json">research data</a>.</p></noscript>
+<section id="notes">
+<h2>A name can mean more than one plant.</h2>
+<p>One Nigerian survey records Efirin as <i>Ocimum basilicum</i>. Another records <i>Ocimum gratissimum</i>. The <a href="/plants/efirin/">Efirin entry</a> keeps both readings, with their locations and sources.</p>
+<nav class="index"><a href="/plants/">Search local names →</a><a href="/plants/web/">Explore the plant web →</a><a href="/plants/sources/">Catalogue sources →</a></nav>
+<h2>How to read these records</h2>
+<p>Search includes local names from catalogue records with the same spelling. Filter by language to see only labels assigned in the cited tables. A blank language means no assignment was made here.</p>
+<p>Research names are two-word botanical spellings extracted from selected published tables. They may include synonyms, errors and different names for the same species. A paper may appear under several names. Open it to check the full identification, spelling and context. A specimen code is a voucher or accession reference reported in a paper. Sanko has not inspected those specimens. A study setting does not establish a plant’s native range.</p>
+<p>The catalogue counts accepted botanical names from Nigerian surveys. A matching spelling links to that catalogue. It cannot confirm a specimen’s identity. Research leads remain separate from practitioner records and the agent’s plant lookup.</p>
+<p>This is an index of published research, not medical advice. The number of studies does not indicate that a plant is effective or safe.</p>
+<a href="mailto:felix@sanko.africa?subject=Atlas%20source%20correction">Report a correction with the paper, table and spelling →</a>
+</section>
+<section id="sources"><h2>Source papers</h2>
+<p>Selected bibliographic and name data, adapted from the cited papers. Botanical authors and ranks below species have been omitted. Check each original table for omitted rows and qualifications. The paper links open external sites.</p>
+<div id="bibliography"></div>
+</section>
+</main>
+<footer><p><a href="/">Sanko</a> · <a href="/journal/">Journal</a> · <a href="/privacy/">Privacy</a> · <a href="/#partnership">Contact</a></p></footer>
+</body>
+</html>

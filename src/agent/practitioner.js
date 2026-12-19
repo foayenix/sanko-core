@@ -44,6 +44,6 @@ const PRIVACY_NOTICE =
   'Your formulation Vault is private to you and scoped to your account. Patient tracking is off unless an independently reviewed deployment enables it.\n\n' +
   'The Sanko operator (Felix) may access records for technical support; access is audited. ' +
   'You can ask Sanko to export or permanently delete your account. ' +
-  'Full details: sanko.africa/privacy';
+  'Full details: sanko.africa/privacy\n\nSend /help for options, /recent to check your Vault or /feedback to report a problem.';
 
 module.exports = { getOrCreatePractitioner, PRIVACY_NOTICE };

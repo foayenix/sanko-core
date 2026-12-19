@@ -7,7 +7,8 @@ function getClient() {
   if (!_client) {
     _client = createClient(
       process.env.SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_ROLE_KEY
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+      require('./localPolicy').supabaseOptions()
     );
   }
   return _client;
@@ -18,6 +19,15 @@ async function logEvent({ practitioner_id, event_type, payload }) {
     .from('events')
     .insert({ practitioner_id, event_type, payload });
   if (error) log.error('db.log_event_failed', { event_type, error: error.message });
+  return !error;
+}
+
+async function botQualityEvents(since) {
+  const { data, error, count } = await getClient().from('events')
+    .select('created_at,payload', { count: 'exact' }).eq('event_type', 'bot_quality')
+    .gte('created_at', since).order('created_at', { ascending: false }).order('id').limit(1000);
+  if (error) throw error;
+  return { rows: data, truncated: count == null || count > data.length };
 }
 
 async function getPractitioner(phoneNumber) {
@@ -136,16 +146,13 @@ async function saveFormulation({ practitioner_id, source_media_id, structured, o
   return data;
 }
 
-// Returns the 10 most recent active formulations for a practitioner (PRD §5.4)
-async function listFormulations(practitioner_id, limit = 10) {
-  const { data, error } = await getClient()
-    .from('formulations')
-    .select('id, short_code, condition_local, condition_std, created_at, source_media_id')
-    .eq('practitioner_id', practitioner_id)
-    .eq('status', 'active')
-    .order('created_at', { ascending: false })
-    .limit(limit);
-  if (error) throw new Error(error.message);
+// Filter on the database so the model only receives summaries of matching rows.
+async function searchVault(practitionerId, { query, from, to, offset = 0 }, limit) {
+  const { data, error } = await getClient().rpc('search_vault_formulations', {
+    p_owner: practitionerId, p_query: query ?? null, p_from: from ?? null,
+    p_to: to ?? null, p_offset: offset, p_limit: limit,
+  });
+  if (error) throw new Error('Vault search unavailable. Please retry later.');
   return data ?? [];
 }
 
@@ -421,7 +428,7 @@ async function listTreatmentsForPatient(patient_id, practitioner_id, limit = 20)
 async function getTreatmentByShortCode(short_code, practitioner_id) {
   const { data, error } = await getClient()
     .from('treatments')
-    .select('*, patients(short_code, display_name)')
+    .select('*, patients(short_code, display_name), formulations(short_code)')
     .eq('short_code', short_code.toUpperCase())
     .eq('practitioner_id', practitioner_id)
     .eq('status', 'active')
@@ -855,13 +862,18 @@ async function recordCorrection({ practitioner_id, formulation_id, media_id, fie
 // Unlike recordCorrection this throws: a reviewer pressing a button must be told
 // their work was not saved, where a background training-signal write should never
 // interrupt a practitioner mid-conversation.
-async function recordAdminReview({ short_code, field, after, reviewer_ref, note = null }) {
+async function recordAdminReview({ short_code, field, after, reviewer_ref, note = null, expected_before }) {
   const { data: formulation, error } = await getClient()
     .from('formulations')
     .select('id, practitioner_id, short_code, model, ' + field)
+    .eq('status', 'active')
     .eq('short_code', short_code)
     .single();
   if (error) throw new Error(`No formulation ${short_code}: ${error.message}`);
+
+  if (expected_before !== undefined && !require('node:util').isDeepStrictEqual(expected_before, formulation[field] ?? null)) {
+    throw Object.assign(new Error('The field has changed.'), { code: 'FIELD_CHANGED' });
+  }
 
   const llm = require('./llm');
   const { error: insertError } = await getClient().from('corrections').insert({
@@ -1093,7 +1105,7 @@ async function listCorrectionsForExport({ onlyUnexported = true, limit = 5000 } 
     // silently fell back to bucketing by correction id — putting one
     // practitioner's phrasing in both train and test — and no consent check had
     // anyone to ask about.
-    .select('id, practitioner_id, training_classification, training_reviewed_by, field, before_value, after_value, source, model, created_at, formulations(short_code, original_text, original_language, condition_local, condition_std, plants, preparation, dosage)')
+    .select('id, practitioner_id, training_classification, training_reviewed_by, field, before_value, after_value, source, model, created_at, owner_reviews(decision), formulations(short_code, original_text, original_language, condition_local, condition_std, plants, preparation, dosage)')
     .order('created_at', { ascending: true })
     .limit(limit);
   if (onlyUnexported) query = query.is('exported_at', null);
@@ -1103,7 +1115,17 @@ async function listCorrectionsForExport({ onlyUnexported = true, limit = 5000 } 
 
   const { data, error } = await query;
   if (error) throw new Error(error.message);
-  return data ?? [];
+  return (data ?? []).filter(approvedForExport).map(row => {
+    const copy = { ...row };
+    delete copy.owner_reviews;
+    return copy;
+  });
+}
+
+// The formulation export also runs classification, consent and ledger checks.
+// An absent, pending or returned editorial decision must fail closed.
+function approvedForExport(row) {
+  return row.source !== 'admin_review' || row.owner_reviews?.decision === 'approved';
 }
 
 async function markCorrectionsExported(ids) {
@@ -1209,14 +1231,33 @@ function summariseModelQuality(saves, corrections, { sinceDays = 30 } = {}) {
 
 // ─── agent conversation memory (004) ──────────────────────────────────────────
 
-async function appendAgentMessages(practitioner_id, messages) {
+// Query the latest row, even when its checkpoint is null. Skipping nulls
+// would resurrect an old task after the practitioner had changed subjects.
+async function loadHandover(practitioner_id) {
+  const { data, error } = await getClient().from('agent_messages')
+    .select('practitioner_id, created_at, handover')
+    .eq('practitioner_id', practitioner_id)
+    .order('seq', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new Error('HANDOVER_UNAVAILABLE');
+  return data;
+}
+
+async function appendAgentMessages(practitioner_id, messages, handover = null) {
   if (!messages.length) return;
   const rows = messages.map(m => ({
     practitioner_id,
     role: m.role,
     content: typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content,
   }));
-  const { error } = await getClient().from('agent_messages').insert(rows);
+  if (handover) rows.at(-1).handover = handover;
+  let { error } = await getClient().from('agent_messages').insert(rows);
+  // Missing column is an explicit rejection before insertion. Never retry an
+  // ambiguous network failure, which could duplicate a turn.
+  if (handover && ['PGRST204', '42703'].includes(error?.code)) {
+    log.warn('db.handover_migration_missing', { migration: '030' });
+    delete rows.at(-1).handover;
+    ({ error } = await getClient().from('agent_messages').insert(rows));
+  }
   if (error) log.error('db.append_agent_messages_failed', { practitioner_id, error: error.message });
 }
 
@@ -1284,6 +1325,7 @@ async function exportAccount(practitioner_id) {
     ['specimens', 'specimens', query => query.eq('practitioner_id', practitioner_id)],
     ['patients', 'patients', query => query.eq('practitioner_id', practitioner_id)],
     ['treatments', 'treatments', query => query.eq('practitioner_id', practitioner_id)],
+    ['reviews', 'practitioner_reviews', query => query.eq('practitioner_id', practitioner_id)],
     ['conversations', 'agent_messages', query => query.eq('practitioner_id', practitioner_id)],
     ['events', 'events', query => query.eq('practitioner_id', practitioner_id)],
     ['corrections', 'corrections', query => query.eq('practitioner_id', practitioner_id)],
@@ -1557,6 +1599,91 @@ async function adminGetUsageStats() {
   return { last7: tally(last7), last30: tally(rows), byDay };
 }
 
+// ─── landing sign-ups (016, 028) ─────────────────────────────────────────────
+//
+// What strangers typed into the two landing forms. Read with the service role
+// because 016 gives anon no SELECT — the public key can submit and never read.
+
+const SIGNUP_LIMIT = 500;
+
+async function adminGetSignups() {
+  const client = getClient();
+  const head = { count: 'exact', head: true };
+  const [apps, enquiries, pending, totalApps, unanswered, totalEnquiries] = await Promise.all([
+    client.from('test_applications').select('*').order('created_at', { ascending: false }).limit(SIGNUP_LIMIT),
+    client.from('partnership_enquiries').select('*').order('created_at', { ascending: false }).limit(SIGNUP_LIMIT),
+    client.from('test_applications').select('*', head).is('approved_at', null).is('declined_at', null),
+    client.from('test_applications').select('*', head),
+    // responded_at arrives with 028. Without it the room can still list
+    // enquiries; it just cannot say which have been answered.
+    client.from('partnership_enquiries').select('*', head).is('responded_at', null),
+    client.from('partnership_enquiries').select('*', head),
+  ]);
+  // 016 missing is the whole panel missing — say so rather than print zeros.
+  for (const result of [apps, enquiries, pending, totalApps, totalEnquiries]) {
+    if (result.error) throw new Error(result.error.message);
+  }
+  const attribution = !unanswered.error;
+  if (!attribution) log.warn('db.signup_attribution_unavailable', { error: unanswered.error.message, hint: 'apply supabase/028' });
+
+  return {
+    applications: apps.data ?? [],
+    enquiries: enquiries.data ?? [],
+    counts: {
+      applications: totalApps.count ?? 0,
+      pending: pending.count ?? 0,
+      enquiries: totalEnquiries.count ?? 0,
+      unanswered: attribution ? unanswered.count ?? 0 : null,
+    },
+    limit: SIGNUP_LIMIT,
+    attribution,
+  };
+}
+
+function signupConflict(message) {
+  const err = new Error(message);
+  err.code = 'SIGNUP_CONFLICT';
+  return err;
+}
+
+// Approve or decline a test application. Only a pending application can be
+// decided, and the filter is part of the UPDATE, so two operators pressing at
+// once cannot both win — the second gets a conflict instead of overwriting.
+//
+// Approval records the decision only. The agent's allowlist is configuration
+// (BAILEYS_ALLOWED_NUMBERS, or the Meta number's own test list), so letting the
+// number in remains a separate, deliberate step.
+async function recordApplicationDecision({ id, decision, reviewer_ref, note = null }) {
+  if (!['approve', 'decline'].includes(decision)) throw new Error("decision must be 'approve' or 'decline'.");
+  const patch = {
+    decided_by: reviewer_ref,
+    decision_note: note,
+    [decision === 'approve' ? 'approved_at' : 'declined_at']: new Date().toISOString(),
+  };
+  const { data, error } = await getClient()
+    .from('test_applications')
+    .update(patch)
+    .eq('id', id)
+    .is('approved_at', null)
+    .is('declined_at', null)
+    .select('id, name, phone_number, approved_at, declined_at, decided_by');
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw signupConflict('That application was not found or has already been decided.');
+  return data[0];
+}
+
+async function recordEnquiryResponse({ id, reviewer_ref }) {
+  const { data, error } = await getClient()
+    .from('partnership_enquiries')
+    .update({ responded_at: new Date().toISOString(), responded_by: reviewer_ref })
+    .eq('id', id)
+    .is('responded_at', null)
+    .select('id, responded_at, responded_by');
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw signupConflict('That enquiry was not found or is already marked answered.');
+  return data[0];
+}
+
 async function uploadPhoto(practitioner_id, buffer, mimeType) {
   const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
   const storagePath = `photos/${practitioner_id}/${Date.now()}.${ext}`;
@@ -1568,9 +1695,22 @@ async function uploadPhoto(practitioner_id, buffer, mimeType) {
   return storagePath;
 }
 
+async function practitionerReview(p_owner,p_channel,p_action,p_code=null,p_draft=null,p_reason=null) {
+  const {data,error} = await getClient().rpc('practitioner_review',{p_owner,p_channel,p_action,p_code,p_draft,p_reason});
+  if (error) throw new Error('Private review storage unavailable');
+  return data;
+}
+async function applyReviewedEdit(p_owner,p_record,p_before,p_after,p_model,p_provider) {
+  const {data,error} = await getClient().rpc('apply_reviewed_edit',{p_owner,p_record,p_before,p_after,p_model,p_provider});
+  if (error) throw new Error('Could not verify change');
+  return data === true;
+}
+
 module.exports = {
+  practitionerReview, applyReviewedEdit, approvedForExport,
   getClient,
   logEvent,
+  botQualityEvents,
   listUnknownPlantEvents,
   saveSpecimen,
   getSpecimenByMediaAndName,
@@ -1599,7 +1739,7 @@ module.exports = {
   uploadVoiceNote,
   uploadPhoto,
   saveFormulation,
-  listFormulations,
+  searchVault,
   getFormulation,
   getFormulationByShortCode,
   getSignedMediaUrl,
@@ -1638,6 +1778,7 @@ module.exports = {
   modelQualityStats,
   summariseModelQuality,
   appendAgentMessages,
+  loadHandover,
   loadAgentMessages,
   clearAgentMessages,
   writeAuditEvent,
@@ -1649,6 +1790,9 @@ module.exports = {
   adminGetFlagged,
   adminGetCounts,
   adminGetUsageStats,
+  adminGetSignups,
+  recordApplicationDecision,
+  recordEnquiryResponse,
   dashboardGetStats,
   _throwOnDashboardQueryError,
 };

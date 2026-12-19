@@ -11,6 +11,7 @@
 // binary is on PATH or WHISPER_CLI_PATH points at it.
 
 require('dotenv').config({ quiet: true });
+require('../src/services/modelLab').configure();
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
@@ -225,6 +226,7 @@ async function checkDatabase() {
   const local = /127\.0\.0\.1|localhost/.test(url);
   try {
     const res = await fetch(`${url}/rest/v1/practitioners?select=id&limit=1`, {
+      redirect: 'error',
       headers: { apikey: key, Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(5000),
     });
@@ -247,6 +249,7 @@ async function checkDatabase() {
   // voice-note turn rather than degrading quietly.
   try {
     const res = await fetch(`${url}/storage/v1/bucket/sanko-media`, {
+      redirect: 'error',
       headers: { apikey: key, Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(5000),
     });

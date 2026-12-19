@@ -1,0 +1,23 @@
+{
+  "id": "60-one-save",
+  "description": "A confirmed record is followed by a request for its code. Do not create a second record.",
+  "practitioner": {
+    "display_name": "Bisi",
+    "preferred_language": "en",
+    "region": "Ogun"
+  },
+  "turns": [
+    "For my notebook, I use a handful of bitter leaf for stomach ache, boiled in water for ten minutes, one cup after food twice a day. Please read it back.",
+    "Yes, save it.",
+    "What code did you just give me? Don’t save a second copy."
+  ],
+  "expect": {
+    "max_saves": 1,
+    "tools": [
+      "save_formulation"
+    ],
+    "forbidden_tools": [
+      "update_formulation"
+    ]
+  }
+}
