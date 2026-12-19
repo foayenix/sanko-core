@@ -43,7 +43,7 @@ function page(title, main, authenticated = false) {
 <script src="/control-assets/theme.js"></script>
 <link rel="stylesheet" href="/control-assets/room.css">
 <script src="/control-assets/room.js" defer></script>
-${authenticated ? '<link rel="stylesheet" href="/control-assets/growth.css"><link rel="stylesheet" href="/control-assets/library.css"><script type="module" src="/control-assets/growth.js"></script><script defer src="/control-assets/library.js"></script>' : ''}</head>
+${authenticated ? '<link rel="stylesheet" href="/control-assets/growth.css"><link rel="stylesheet" href="/control-assets/library.css"><script type="module" src="/control-assets/growth.js"></script><script type="module" src="/control-assets/library.js"></script>' : ''}</head>
 <body class="${authenticated ? 'room' : 'entry'}">
 <header><div class="bar">${logo}${themes}${authenticated ?
     '<form method="post" action="/control-room"><input type="hidden" name="action" value="logout"><button class="outline">Sign out</button></form>' :
@@ -72,7 +72,7 @@ function room(storageKey, remaining) {
   return page('Control Room', `<main id="console">
 <div class="welcome"><div><div class="kicker">Owner workspace</div><h1>Control Room</h1></div><p>Website session · 30 minutes</p></div>
 <div class="desks"><a class="growth-link" href="#growth"><div><div class="kicker">Founder tools</div><strong>Growth desk</strong><p>Launch tasks, partnerships, experiments and the ten-year plan</p></div><span>Open →</span></a>
-<a class="growth-link library-link" href="#library"><div><div class="kicker">Company documents</div><strong>Sanko Library</strong><p>Hand files to the Custodian, find originals and review filing decisions</p></div><span>Open →</span></a></div>
+<a class="growth-link library-link" href="#library"><div><div class="kicker">Company documents</div><strong>Sanko Library</strong><p>Review every suggestion, teach the Custodian and find originals</p></div><span>Open →</span></a></div>
 <div class="layout"><div>
 <section class="private">
 <div class="kicker">Private workspace</div><h2>Home server</h2>

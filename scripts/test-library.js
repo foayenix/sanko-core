@@ -46,13 +46,33 @@ async function test() {
       if(row.state!=='reading') break;
       await wait(2000);
     }
-    assert.equal(row.state,'filed',row.reason);
-    assert.equal(row.shelf,'Finance');
+    assert.equal(row.state,'review',row.reason);
+    assert.equal(row.shelf,undefined);
+    assert.equal(row.suggested,'Finance');
+    const search=await (await send('search',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text:'Amount due'})})).json();
+    assert.deepEqual(search.ids,[row.id]);
+    const edit={title:'Test receipt',shelf:'Operations',revision:row.history.length,
+      phrase:'workshop invoice',note:'Track workshop costs with the event.'};
+    await assert.rejects(send('file/'+row.id,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(edit)}),/HTTP 409/);
     assert.equal(await (await send('file/'+row.id)).text(),body);
     const changed=await (await send('file/'+row.id,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({title:'Test receipt',shelf:'Operations',revision:row.history.length})})).json();
+      body:JSON.stringify({...edit,action:'approve'})})).json();
     assert.equal(changed.row.shelf,'Operations');
-    console.log('Paperless extraction, categorisation, byte check and correction passed');
+    assert.equal(changed.row.state,'filed');
+    const next=await (await send('deposit',{method:'POST',body:body+' second',
+      headers:{'Content-Type':'application/octet-stream','X-File-Name':'invoice.txt'}})).json();
+    for(let i=0;i<60;i++) {
+      row=(await (await send('catalogue')).json()).rows.find(r=>r.id===next.row.id);
+      if(row.state!=='reading') break;
+      await wait(2000);
+    }
+    assert.equal(row.state,'review');
+    assert.equal(row.lesson?.note,edit.note);
+    assert.equal(row.suggested,'Operations');
+    assert.equal(row.shelf,undefined);
+    console.log('Paperless search, explicit approval, original download and owner guidance passed');
   } finally { child.kill(); }
 }
 test().catch(error=>{console.error(error.message);process.exitCode=1;});

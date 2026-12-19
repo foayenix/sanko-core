@@ -32,10 +32,11 @@ function paperless(base, token) {
     }
     return Buffer.concat(chunks);
   }
-  async function tag(label) {
+  async function tag(label, create=true) {
     const name='Sanko · '+label;
     const response=await api('tags/?name__iexact='+encodeURIComponent(name)+'&page_size=100');
     const found=response.results.find(t=>t.name===name);
+    if (!found&&!create) throw Error('Missing label');
     const x=found || await api('tags/','POST',{ name, color:'#423c91', match:'', matching_algorithm:0 });
     if (!Number.isSafeInteger(x.id)) throw Error('Missing label');
     return x.id;
@@ -68,13 +69,22 @@ function paperless(base, token) {
     },
     async read(row) {
       const doc=await api('documents/'+row.doc+'/');
-      if (doc.id!==row.doc || !Array.isArray(doc.tags) || !doc.tags.includes(await tag('Library')))
+      if (doc.id!==row.doc || !Array.isArray(doc.tags) || !doc.tags.includes(await tag('Library',false)))
         throw Error('Unmanaged record');
       await original(row);
       return doc;
     },
+    async search(text) {
+      const ids=new Set();
+      for (let page=1; ;page++) {
+        const batch=await api('documents/?fields=id&ordering=id&page_size=100&page='+page+
+          '&content__icontains='+encodeURIComponent(text));
+        for (const item of batch.results) ids.add(item.id);
+        if (!batch.next) return ids;
+      }
+    },
     async file(row, doc, shelf, title) {
-      const assigned=await tag(shelf || 'Review');
+      const assigned=await tag(shelf);
       const tags=[...new Set([...doc.tags.filter(id=>id!==row.label), assigned])];
       const saved=await api('documents/'+row.doc+'/','PATCH',{tags,title});
       if (saved.id!==row.doc || !saved.tags.includes(assigned)) throw Error('Filing was not confirmed');

@@ -8,10 +8,23 @@ const { digest } = require('./paperless');
 
 // One writer on the home server. Paperless holds the originals and OCR.
 // This private receipt log stores only routing metadata, never bytes or text.
+const lessons = import('../../sanko-landing page/public/control-assets/lessons.js');
+function baseline(doc) {
+  return digest(JSON.stringify([doc.title,[...(doc.tags||[])].sort(),doc.content]));
+}
+function existing(row) {
+  // Old automatic assignments remain untouched in Paperless. Surface them for
+  // owner review instead of interpreting an earlier guess as an approval.
+  if (row.state==='filed' && !row.approved && row.history.at(-1)?.who==='Custodian') {
+    return {...row,state:'review',suggested:row.shelf,shelf:undefined,
+      reason:'Previously filed automatically. Check the original before confirming.'};
+  }
+  return row;
+}
 function archive(api, directory, model) {
   fs.mkdirSync(directory,{recursive:true, mode:0o700});
   const ledger=join(directory,'receipts.json');
-  const rows=new Map((fs.existsSync(ledger) ? JSON.parse(fs.readFileSync(ledger,'utf8')) : []).map(r=>[r.id,r]));
+  const rows=new Map((fs.existsSync(ledger) ? JSON.parse(fs.readFileSync(ledger,'utf8')) : []).map(r=>[r.id,existing(r)]));
   function commit(row) {
     const next=new Map(rows).set(row.id,row);
     const tmp=ledger+'.'+randomUUID();
@@ -21,8 +34,8 @@ function archive(api, directory, model) {
     return row;
   }
   function show(row) {
-    const { id,name,title,state,added,reason,shelf,suggested,history }=row;
-    return { id,name,title,state,added,reason,shelf,suggested,history };
+    const { id,name,title,state,added,reason,shelf,suggested,history,proposedTitle,aliases,note,phrase,lesson }=row;
+    return { id,name,title,state,added,reason,shelf,suggested,history,proposedTitle,aliases,note,phrase,lesson };
   }
   const active=new Set();
   async function once(id,fn) {
@@ -49,12 +62,6 @@ function archive(api, directory, model) {
     incoming.set(id,submission);
     try { return await submission; } finally { incoming.delete(id); }
   }
-  async function apply(row,doc,shelf,title,reason,who,suggested) {
-    const fields=await api.file(row,doc,shelf,title);
-    const state=shelf?'filed':'review';
-    return commit({...row,...fields,state,reason,shelf,suggested,
-      history:[...row.history,{action:shelf?'Filed in '+shelf:'Sent for review',who,at:new Date().toISOString()}]});
-  }
   async function processOne(row) {
     const job=await api.task(row.task);
     if (job.failed) return commit({...row,state:'failed',reason:'Processing failed. Check Paperless tasks before resubmitting.'});
@@ -65,20 +72,31 @@ function archive(api, directory, model) {
     }
     row={...row,doc:job.doc};
     const doc=await api.read(row);
-    const decision=classify(row.name,doc.content);
-    if (doc.duplicate_documents?.length) {
-      return apply(row,doc,null,row.title,'Possible duplicate in Paperless. Compare the originals.','Custodian');
-    }
-    if (!decision.shelf && !decision.sensitive) {
-      const hint=await suggest(row.name,doc.content,model).catch(()=>null);
-      if (hint) {
-        decision.suggested=hint;
-        decision.reason='Local model suggests '+hint+'. Please confirm.';
+    const { recall }=await lessons;
+    const guess=classify(row.name,doc.content);
+    const duplicate=doc.duplicate_documents?.length;
+    const remembered=!duplicate && !guess.sensitive && recall(rows.values(),row.name,doc.content);
+    let { suggested, reason, lesson }=remembered || guess;
+    if (duplicate) {
+      suggested=undefined;
+      reason='Possible duplicate in Paperless. Compare the originals.';
+    } else if (!remembered && !guess.sensitive) {
+      if (guess.shelf) suggested=guess.shelf;
+      else {
+        const hint=await suggest(row.name,doc.content,model).catch(()=>null);
+        if (hint) {
+          suggested=hint;
+          reason='The local model suggests '+hint+'. Check the original.';
+        }
       }
     }
     const heading=String(doc.content||'').split(/[\r\n]/).map(s=>s.trim()).find(s=>s.length>=6&&s.length<=85);
-    const title=/^(scan|img|document|untitled|file|photo|dsc)[\s\d_-]*$/i.test(row.title)&&heading&&decision.shelf ? heading : row.title;
-    await apply(row,doc,decision.shelf,title,decision.reason,'Custodian',decision.suggested);
+    const generic=/^(scan|img|document|untitled|file|photo|dsc)[\s\d_-]*$/i.test(row.title);
+    const proposedTitle=generic && !duplicate && !guess.sensitive ? heading : undefined;
+    // This worker only records an inbox proposal. The owner endpoint is the
+    // sole caller of api.file, even when classification is unambiguous.
+    commit({...row,state:'review',baseline:baseline(doc),proposedTitle,suggested,reason,lesson,
+      history:[...row.history,{action:'Awaiting approval',who:'Custodian',at:new Date().toISOString()}]});
   }
   let busy=false;
   async function run() {
@@ -103,19 +121,37 @@ function archive(api, directory, model) {
       if (!row) return;
       if (row.state==='stalled' && fields?.resume===true)
         return show(commit({...row,state:'reading',failures:0,reason:'Checking Paperless…',resumed:new Date().toISOString()}));
-      if (!['filed','review'].includes(row.state) || !shelves.includes(fields?.shelf) ||
-        typeof fields.title!=='string' || !fields.title.trim() || fields.title.length>120 ||
-        fields.revision!==row.history.length) return;
+      if (!['filed','review'].includes(row.state) || fields?.action!=='approve' ||
+        !shelves.includes(fields.shelf) || fields.revision!==row.history.length ||
+        typeof fields.title!=='string'||!fields.title.trim()||fields.title.length>120) return;
+      const { decision,normal }=await lessons;
+      const edit={shelf:fields.shelf,title:fields.title.trim()};
+      for (const [key,max] of Object.entries({aliases:300,note:600,phrase:100})) {
+        const input=fields[key]??'';
+        if (typeof input!=='string'||input.length>max) return;
+        edit[key]=input.trim();
+      }
+      if (edit.phrase && (!edit.note || normal(edit.phrase).length<3)) return;
       const doc=await api.read(row);
-      if (!doc.tags.includes(row.label) || doc.title!==row.title) return;
-      return show(await apply(row,doc,fields.shelf,fields.title.trim(),'Confirmed by owner.',who));
+      if (row.baseline ? baseline(doc)!==row.baseline :
+        !doc.tags.includes(row.label)||doc.title!==row.title) return;
+      const record=decision(row,edit,who);
+      const saved=await api.file(row,doc,edit.shelf,edit.title);
+      return show(commit({...row,...edit,...saved,approved:true,state:'filed',reason:'Approved by owner.',
+        suggested:undefined,lesson:undefined,proposedTitle:undefined,baseline:undefined,
+        history:[...row.history,record]}));
     });
+  }
+  async function search(query) {
+    const matches=await api.search(query);
+    return [...rows.values()].filter(r=>r.doc && matches.has(r.doc) &&
+      ['filed','review'].includes(r.state)).map(r=>r.id);
   }
   async function download(id) {
     const row=rows.get(id);
     if (!row || !['filed','review'].includes(row.state)) return;
     return { name:row.name, bytes:await api.original(row) };
   }
-  return { receive, update, run, download, check:api.check, list:()=>[...rows.values()].reverse().map(show) };
+  return { receive, update, run, search, download, check:api.check, list:()=>[...rows.values()].reverse().map(show) };
 }
 module.exports={ archive };

@@ -53,7 +53,7 @@ function library(auth, store=configured(), standalone=false) {
     res.send(`<!doctype html><html lang="en"><head><meta charset="UTF-8">
       <meta name="viewport" content="width=device-width, initial-scale=1"><title>Sanko Library</title>
       <script src="theme.js"></script><link rel="stylesheet" href="room.css"><link rel="stylesheet" href="library.css">
-      <script defer src="library.js"></script></head><body>
+      <script type="module" src="library.js"></script></head><body>
       <header><div class="bar"><span class="brand">SANKO</span>
       <div class="themes" role="radiogroup" aria-label="Appearance" hidden>${['Light','Dark','System'].map(s=>
         '<label><input type="radio" name="theme" value="'+s.toLowerCase()+'"><span>'+s+'</span></label>').join('')}</div>
@@ -61,7 +61,7 @@ function library(auth, store=configured(), standalone=false) {
       <a class="back" href="${standalone?'https://www.sanko.africa/control-room#library':'/admin/'}">← Control Room</a>
       <div id="catalogue">Opening Library…</div></main></body></html>`);
   });
-  for (const file of ['theme.js','room.css','library.css','library.js']) {
+  for (const file of ['theme.js','room.css','library.css','library.js','lessons.js']) {
     r.get('/'+file,(_req,res)=>res.sendFile(join(publicRoot,'control-assets',file)));
   }
   r.use((req,res,next)=>store?next():res.status(503).json({error:'Paperless isn’t set up. Follow the private server setup guide.'}));
@@ -69,6 +69,12 @@ function library(auth, store=configured(), standalone=false) {
     let online=true;
     try { await store.check(); } catch { online=false; }
     res.json({ shelves,online,rows:store.list() });
+  });
+  r.post('/search',express.json({limit:'2kb'}),async(req,res)=>{
+    const text=req.body?.text;
+    if (typeof text!=='string'||text.trim().length<2||text.length>150)
+      return res.status(400).json({error:'Enter 2 to 150 characters.'});
+    res.json({ids:await store.search(text.trim())});
   });
   r.post('/deposit',express.raw({ type:'application/octet-stream',limit,inflate:false }),async(req,res)=>{
     let name;
@@ -78,7 +84,7 @@ function library(auth, store=configured(), standalone=false) {
     res.status(result.duplicate?200:202).json(result);
     void wake();
   });
-  r.post('/file/:id',express.json({limit:'4kb'}),async(req,res)=>{
+  r.post('/file/:id',express.json({limit:'8kb'}),async(req,res)=>{
     const row=await store.update(req.params.id,req.body,req.operator.ref);
     if (!row) return res.status(409).json({error:'The record changed or is invalid. Refresh before editing.'});
     res.json({row});

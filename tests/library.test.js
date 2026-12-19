@@ -84,12 +84,24 @@ test('Paperless v10 workflow survives a restart, deduplicates and protects exist
   finished=true;
   await store.run();
   const entry=store.list()[0];
-  assert.equal(entry.shelf,'Finance');
-  assert.equal(entry.title,'Workshop invoice');
+  assert.equal(entry.state,'review');
+  assert.equal(entry.shelf,undefined);
+  assert.equal(entry.suggested,'Finance');
+  assert.equal(entry.proposedTitle,'Workshop invoice');
+  assert.equal(doc.title,undefined);
+  assert.deepEqual(doc.tags,[999,1]);
+  const approval={action:'approve',shelf:'Finance',title:entry.proposedTitle,revision:2};
+  assert.equal(await store.update(row.id,{...approval,action:undefined},'OP-ABCD'),undefined);
+  doc.tags.push(42);
+  assert.equal(await store.update(row.id,approval,'OP-ABCD'),undefined);
+  doc.tags.pop();
+  assert.equal(tags.length,1);
+  assert.equal((await store.update(row.id,approval,'OP-ABCD')).state,'filed');
+  assert.equal(doc.title,'Workshop invoice');
   assert.deepEqual(doc.tags,[999,1,2]);
   assert.equal(tags[1].name,'Sanko · Finance');
   assert.equal(readFileSync(join(dir,'receipts.json'),'utf8').includes('FICTIONAL ONLY'),false);
-  const fields={shelf:'Operations',title:'Logistics costs',revision:2};
+  const fields={action:'approve',shelf:'Operations',title:'Logistics costs',revision:3};
   const saved=await store.update(row.id,fields,'OP-ABCD');
   assert.equal(saved.shelf,'Operations');
   assert.equal(await store.update(row.id,fields,'OP-ABCD'),undefined);
@@ -156,4 +168,64 @@ test('Repeated deposits share a pending upload and stay idempotent during OCR',a
   try { assert.equal((await submit()).duplicate,true); } finally { release(); }
   await processing;
   assert.equal(calls,1);
+});
+
+test('Only approved explanations guide later proposals, including after restart',async t=>{
+  const dir=storage(t);
+  const docs=new Map();
+  let calls=0;
+  const api={upload:async(name,bytes)=>{
+    const id=docs.size+1;
+    docs.set(id,{id,content:bytes.toString(),tags:[88],title:name});
+    return id;
+  },task:async doc=>({doc}),read:async row=>docs.get(row.doc),
+  file:async(row,doc,shelf,title)=>{
+    calls++;
+    doc.tags=[88,99];doc.title=title;
+    return {title,label:99};
+  },search:async()=>new Set([1,2000])};
+  let store=archive(api,dir);
+  const submit=async text=>{
+    const {row}=await store.receive('invoice.txt',Buffer.from(text),'OP-ABCD');
+    await store.run();
+    return store.list().find(r=>r.id===row.id);
+  };
+  const one=await submit('Pilot workshop invoice');
+  assert.equal(calls,0);
+  const edit={action:'approve',shelf:'Operations',title:'Pilot costs',revision:2,
+    phrase:'pilot workshop',aliases:'field visit',note:'Keep field costs with the project.'};
+  assert.equal(await store.update(one.id,{...edit,note:''},'OP-ABCD'),undefined);
+  assert.equal(calls,0);
+  await store.update(one.id,edit,'OP-ABCD');
+  store=archive(api,dir);
+  const two=await submit('PILOT-workshop invoice B');
+  assert.equal(two.state,'review');
+  assert.equal(two.suggested,'Operations');
+  assert.equal(two.lesson.note,edit.note);
+  assert.equal(calls,1);
+  assert.deepEqual(await store.search('workshop'),[one.id]);
+  await store.update(two.id,{...edit,shelf:'Legal',note:'Other reason'},'OP-ABCD');
+  const third=await submit('Pilot workshop invoice C');
+  assert.equal(third.suggested,undefined);
+  assert.match(third.reason,/different departments/);
+  const sensitive=await submit('Patient records for pilot workshop');
+  assert.equal(sensitive.suggested,undefined);
+  assert.equal(sensitive.lesson,undefined);
+  const updated=await store.update(two.id,{...edit,revision:3,phrase:'',title:'Replacement'},'OP-ABCD');
+  assert.equal(updated.history.at(-1).previousTitle,'Pilot costs');
+  assert.equal(updated.history.at(-1).previous,'Legal');
+  const next=await submit('Pilot workshop invoice D');
+  assert.equal(next.suggested,'Operations');
+  assert.equal(calls,3);
+});
+
+test('Previously automatic assignments require review without writing to Paperless',async t=>{
+  const dir=storage(t);
+  const row={state:'filed',id:'old',title:'Example',shelf:'Legal',history:[{who:'Custodian'}]};
+  require('node:fs').writeFileSync(join(dir,'receipts.json'),JSON.stringify([row]));
+  const store=archive({},dir);
+  await store.run();
+  assert.equal(store.list()[0].state,'review');
+  assert.equal(store.list()[0].suggested,'Legal');
+  assert.equal(store.list()[0].shelf,undefined);
 });
