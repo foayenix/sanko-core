@@ -43,7 +43,7 @@ function page(title, main, authenticated = false) {
 <script src="/control-assets/theme.js"></script>
 <link rel="stylesheet" href="/control-assets/room.css">
 <script src="/control-assets/room.js" defer></script>
-${authenticated ? '<link rel="stylesheet" href="/control-assets/growth.css"><script type="module" src="/control-assets/growth.js"></script>' : ''}</head>
+${authenticated ? '<link rel="stylesheet" href="/control-assets/growth.css"><link rel="stylesheet" href="/control-assets/library.css"><script type="module" src="/control-assets/growth.js"></script><script defer src="/control-assets/library.js"></script>' : ''}</head>
 <body class="${authenticated ? 'room' : 'entry'}">
 <header><div class="bar">${logo}${themes}${authenticated ?
     '<form method="post" action="/control-room"><input type="hidden" name="action" value="logout"><button class="outline">Sign out</button></form>' :
@@ -71,7 +71,8 @@ function room(storageKey, remaining) {
   const radar = /^https:\/\/[a-z0-9.-]+\.chatgpt\.site$/.test(configured) ? configured : '';
   return page('Control Room', `<main id="console">
 <div class="welcome"><div><div class="kicker">Owner workspace</div><h1>Control Room</h1></div><p>Website session · 30 minutes</p></div>
-<a class="growth-link" href="#growth"><div><div class="kicker">Founder tools</div><strong>Growth desk</strong><p>Launch tasks, partnerships, experiments and the ten-year plan</p></div><span>Open →</span></a>
+<div class="desks"><a class="growth-link" href="#growth"><div><div class="kicker">Founder tools</div><strong>Growth desk</strong><p>Launch tasks, partnerships, experiments and the ten-year plan</p></div><span>Open →</span></a>
+<a class="growth-link library-link" href="#library"><div><div class="kicker">Company documents</div><strong>Sanko Library</strong><p>Hand files to the Custodian, find originals and review filing decisions</p></div><span>Open →</span></a></div>
 <div class="layout"><div>
 <section class="private">
 <div class="kicker">Private workspace</div><h2>Home server</h2>
@@ -99,6 +100,21 @@ ${[['approvals','Approvals'],['review','Flagged items'],['vault','Vault records'
 <nav>${[['/','Homepage'],['/Meet-Sanko.pdf','Meet Sanko · PDF'],['/atlas/','Plant Atlas'],['/plants/','Plant names'],['/handbook/','Personal handbook'],['/practitioners/','Practitioner guide'],['/partners/','Partner brief'],['/research/','Research'],['/programmes/','Programmes'],['/journal/','Journal'],['/about/','Our story'],['/privacy/','Privacy']].map(([url,title]) => '<a href="' + url + '">' + title + ' <span>→</span></a>').join('')}</nav></section></aside>
 </div>
 </main>
+<main id="library" hidden>
+<a class="back" href="#control">← Control Room</a>
+<div class="connection"><div><strong>Your private Library</strong><p id="destination"></p></div>
+<a class="primary" id="openLibrary" hidden target="_blank" rel="noopener noreferrer">Open Library ↗</a>
+<button type="button" class="secondary" id="connectLibrary">Set address</button></div>
+<form id="libraryConnection" hidden><label for="libraryUrl">Private Library server</label>
+<input type="url" id="libraryUrl" required autocomplete="off" placeholder="http://127.0.0.1:7319">
+<button class="secondary">Save Library address</button>
+<button type="button" id="resetLibrary">Use Control Room server</button>
+<p class="hint" role="status" id="libraryNotice">Use an address you control. Enter just the origin, without /admin/library/.</p></form>
+<details class="setup"><summary>First time? Set up Paperless on your computer</summary>
+<p>On your home server, use the Sanko repository with Node 24 and Docker Compose. From the project folder, run <code>npm ci</code> and then <code>npm run library</code>. Follow the terminal prompts to create your local owner sign-in.</p>
+<p>Select Set address and save http://127.0.0.1:7319 here if you used the default port. A local address works only on that computer. Use a private HTTPS address on other devices.</p>
+<a href="https://github.com/foayenix/sanko-core/blob/codex/knowledge-lives-on/docs/LIBRARY.md" target="_blank" rel="noopener noreferrer">Read the setup guide ↗</a></details>
+<div id="catalogue"></div></main>
 <main id="growthDesk" hidden data-seconds="${remaining}" data-key="${storageKey}" data-radar="${radar}">
 <script type="application/json" id="strategy">${JSON.stringify(strategy).replaceAll('<','\\u003c')}</script>
 <div id="desk"></div><dialog id="edit"></dialog><p role="status" id="saved" hidden></p>

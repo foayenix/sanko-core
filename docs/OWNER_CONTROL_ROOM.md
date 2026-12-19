@@ -77,3 +77,5 @@ Editorial approval does not change a practitioner's Vault, notify anyone,
 publish a plant, certify a botanical identification, classify data for
 training, grant contributor consent or release a model. Existing research,
 governance, publication and release checks remain independent.
+
+See [Sanko Library](LIBRARY.md) for company documents, owner access and local filing.

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/index.js",
+    "library": "node scripts/library.js",
     "lint": "eslint .",
     "dev": "node --watch src/index.js",
     "whatsapp:test": "node src/baileys.js",

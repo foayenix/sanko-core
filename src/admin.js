@@ -23,6 +23,8 @@ router.use('/assets', express.static(path.join(__dirname, '..', 'sanko-landing p
   maxAge: '7d',
 }));
 
+router.use('/library', require('./library/router').library(auth));
+
 router.get('/', auth, async (req, res) => {
   try {
     const [counts, practitioners, formulations, flagged, usage, corrections, quality, transcripts, feedback, approvals] = await Promise.all([

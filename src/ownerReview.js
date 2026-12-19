@@ -1,19 +1,11 @@
 'use strict';
 
 const db = require('./services/supabase');
-const { accounts } = require('./utils/adminAccounts');
-const { env } = require('./utils/env');
+const { isOwner } = require('./utils/isOwner');
 const { isDeepStrictEqual } = require('node:util');
 
 const fields = ['condition_local', 'condition_std', 'plants', 'preparation', 'dosage', 'notes'];
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-
-function isOwner(operator) {
-  const ref = env('SANKO_OWNER_REF');
-  if (!ref || operator?.legacy !== false || operator.ref !== ref) return false;
-  const matches = accounts().filter(a => a.ref === ref);
-  return matches.length === 1 && matches[0].username === operator.username;
-}
 
 function cleanPlant(input) {
   const plant = {};

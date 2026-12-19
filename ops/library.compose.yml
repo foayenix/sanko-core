@@ -1,0 +1,60 @@
+name: sanko-library
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: paperless
+      POSTGRES_DB: paperless
+      POSTGRES_PASSWORD: ${LIBRARY_DB:?Missing private setup}
+    volumes:
+      - database:/var/lib/postgresql
+    networks: [internal]
+  broker:
+    image: valkey/valkey:9-alpine
+    restart: unless-stopped
+    volumes:
+      - queue:/data
+    networks: [internal]
+  converter:
+    image: gotenberg/gotenberg:8.38
+    restart: unless-stopped
+    command: ["gotenberg", "--chromium-disable-javascript=true", "--chromium-allow-list=^file:///tmp/.*"]
+    networks: [internal]
+  tika:
+    image: apache/tika:3.3.1.0
+    restart: unless-stopped
+    networks: [internal]
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.2
+    restart: unless-stopped
+    depends_on: [db, broker, converter, tika]
+    networks: [default, internal]
+    ports:
+      - "127.0.0.1:7320:8000"
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBPASS: ${LIBRARY_DB:?Missing private setup}
+      PAPERLESS_SECRET_KEY: ${LIBRARY_SECRET:?Missing private setup}
+      PAPERLESS_URL: http://127.0.0.1:7320
+      PAPERLESS_TIKA_ENABLED: "1"
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://converter:3000
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+      PAPERLESS_OCR_LANGUAGE: eng
+      PAPERLESS_TASK_WORKERS: "1"
+      PAPERLESS_THREADS_PER_WORKER: "2"
+      PAPERLESS_ENABLE_UPDATE_CHECK: "false"
+    volumes:
+      - records:/usr/src/paperless/data
+      - originals:/usr/src/paperless/media
+      - exports:/usr/src/paperless/export
+networks:
+  internal:
+    internal: true
+volumes:
+  database:
+  queue:
+  records:
+  originals:
+  exports:

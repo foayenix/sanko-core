@@ -59,7 +59,8 @@ async function save(next,restore=false) {
 function route() {
   view=anchors.indexOf(location.hash.slice(1));
   if(dialog.open) dialog.close();
-  $('console').hidden=view>=0;
+  $('console').hidden=view>=0 || location.hash==='#library';
+  $('library').hidden=location.hash!=='#library';
   root.hidden=view<0;
   if(view>=0) render();
   window.scrollTo(0,0);
