@@ -9,7 +9,7 @@
 // rather than returned at the end, so a practitioner sees "Let me save that…"
 // before a slow database write instead of silence.
 
-const { isDeepStrictEqual } = require('node:util');
+const review = require('./review');
 const { shortcut } = require('./shortcuts');
 const quality = require('./quality');
 const log = require('../utils/log');
@@ -106,18 +106,6 @@ function recordsRead(messages) {
   return codes;
 }
 
-function receiptFor(writes) {
-  return writes.map(w => (w.name === 'save_formulation' ? 'Saved' : 'Updated') +
-    ' *' + w.result.short_code + '*.').join(' ') + ' Send /recent to check your Vault.';
-}
-
-// Ignore confidence and transcription metadata when comparing repeated
-// calls. A page may still contain several genuinely different formulations.
-function fields(input) {
-  return ['condition_local', 'condition_std', 'plants', 'preparation', 'dosage', 'notes']
-    .map(k => input?.[k] ?? null);
-}
-
 // ─── main loop ────────────────────────────────────────────────────────────────
 
 // practitioner — the row from the practitioners table (mutated in place by
@@ -130,10 +118,17 @@ function fields(input) {
 async function runAgent(options) {
   const quick = await shortcut(options);
   if (quick) return quick;
+  try {
+    const handled = await review.receive(options);
+    if (handled) return handled;
+  } catch {
+    const text = 'Review unavailable. Check /recent before retrying. Ask the operator to check migration 032.';
+    await options.send(text,[]);
+    return { replies:[{text,choices:[]}], toolCalls:[], stopped:'unavailable' };
+  }
   const { practitioner, content, channel, sourceMediaIds = [], inboundMessageKey = null,
     send, sendPatientConsent } = options;
   const signals = new Set();
-  const writes = [];
   let finalText = false;
   const userContent = typeof content === 'string' ? [{ type: 'text', text: content }] : content;
   const currentUserText = userContent
@@ -174,7 +169,6 @@ async function runAgent(options) {
   const replies = [];
   const toolCalls = [];
   let stopped = 'end_turn';
-  let accountDeleted = false;
 
   for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration++) {
     const startedAt = Date.now();
@@ -191,12 +185,8 @@ async function runAgent(options) {
       });
     } catch (error) {
       signals.add('interrupted');
-      if (!writes.length) {
-        await quality.record(channel, 'turn', signals);
-        throw error;
-      }
-      stopped = 'interrupted';
-      break;
+      await quality.record(channel, 'turn', signals);
+      throw error;
     }
     const durationMs = Date.now() - startedAt;
 
@@ -235,14 +225,13 @@ async function runAgent(options) {
 
     // A code in a model-generated receipt must come from this turn's
     // successful writes. Discard premature claims from both chat and history.
+    const proposing = response.content.some(b => b.type === 'tool_use' && !review.reads.has(b.name));
     const safeContent = response.content.filter(block => {
+      if (proposing && block.type === 'text') return false;
       if (block.type !== 'text') return true;
-      const matches = block.text.matchAll(/\b(?:saved|updated)\s+(?:as\s+)?\**(FM-\d+)\b/gi);
-      for (const [, code] of matches) {
-        if (!writes.some(w => w.result.short_code === code.toUpperCase())) {
-          signals.add('receipt');
-          return false;
-        }
+      if (/\b(?:saved|updated)\s+(?:as\s+)?\**FM-\d+|\b(?:approve|return)\s+[a-f0-9]{10}\b/i.test(block.text)) {
+        signals.add('receipt');
+        return false;
       }
       return true;
     });
@@ -274,13 +263,9 @@ async function runAgent(options) {
     const results = [];
     for (const call of toolUses) {
       const code = String(call.input?.short_code ?? '').toUpperCase();
-      const duplicate = writes.find(w => w.name === call.name &&
-        (call.name === 'update_formulation' ? w.result.short_code === code :
-          isDeepStrictEqual(fields(w.input), fields(call.input))));
       let result;
-      if (duplicate) {
-        signals.add('duplicate');
-        result = { ok: false, error: 'Already recorded as ' + duplicate.result.short_code + '. Do not repeat this write.' };
+      if (!tools.some(t => t.name === call.name) || call.name === 'delete_account') {
+        result = {ok:false,error:'Action unavailable to the model. Account deletion requires a direct typed command.'};
       } else if (call.name === 'update_formulation' && !readRecords.has(code) &&
           toolCalls.some(t => t.name === 'get_formulation' && t.result?.ok && t.result.short_code === code)) {
         signals.add('blocked_edit');
@@ -289,30 +274,33 @@ async function runAgent(options) {
         result = await executeTool(call.name, call.input, {
           practitioner, inboundMessageKey, sourceMediaId: sourceMediaIds.at(-1) ?? null,
           currentUserText, sendPatientConsent, readRecords,
+          propose: review.reads.has(call.name) ? null : (name,input,ctx) => review.stage(name,input,ctx,options),
         });
         if (call.name === 'update_formulation' && !readRecords.has(code) && result?.ok === false) signals.add('blocked_edit');
       }
       const entry = { name: call.name, input: call.input, result };
       toolCalls.push(entry);
-      if (result?.ok && ['save_formulation', 'update_formulation'].includes(call.name)) writes.push(entry);
+      if (result.unavailable) {
+        const text = 'I could not prepare a private review. No changes applied. Please try again later.';
+        await send(text,[]);
+        return { replies:[{text,choices:[]}], toolCalls, stopped:'unavailable' };
+      }
+      if (result.pending) {
+        // End inference immediately. Store the draft as plain context for corrections.
+        // Never persist a code or a recalled private explanation in model history.
+        fresh.pop();
+        fresh.push({role:'assistant',content:[{type:'text',text:result.preview+'\nDraft only. Waiting for review.'}]});
+        await db.appendAgentMessages(practitioner.id,fresh,null);
+        await quality.record(channel,'turn',signals);
+        entry.result = {ok:false,pending:true};
+        return review.present(options,result,toolCalls);
+      }
       results.push({
         type: 'tool_result',
         tool_use_id: call.id,
         content: JSON.stringify(result),
         is_error: result?.ok === false,
       });
-      if (result?.account_deleted === true) {
-        accountDeleted = true;
-        break;
-      }
-    }
-
-    if (accountDeleted) {
-      const confirmation = 'Your Sanko account, records, conversation history, and archived media have been permanently deleted.';
-      replies.push({ text: confirmation, choices: [] });
-      await send(confirmation, []);
-      stopped = 'account_deleted';
-      break;
     }
 
     messages.push({ role: 'user', content: results });
@@ -321,24 +309,18 @@ async function runAgent(options) {
     if (iteration === MAX_TOOL_ITERATIONS - 1) stopped = 'max_iterations';
   }
 
-  // A preamble is not a receipt. A model outage after a successful write
-  // must never invite another save. Keep tool results paired in history.
-  if (!accountDeleted && (!finalText || stopped === 'max_tokens')) {
+  if (!finalText || stopped === 'max_tokens') {
     signals.add('fallback');
-    const fallback = writes.length ? receiptFor(writes) :
+    const fallback =
       'I couldn’t finish that reply. Send /recent to check your Vault or /help for options.';
     replies.push({ text: fallback, choices: [] });
     await send(fallback, []);
     fresh.push({ role: 'assistant', content: [{ type: 'text', text: fallback }] });
   }
 
-  // The account row (and its message FK target) no longer exists after a
-  // successful self-service deletion.
-  if (!accountDeleted) {
-    const hint = enabled ? handover.checkpoint(toolCalls, replies, stopped) : null;
-    await db.appendAgentMessages(practitioner.id, fresh, hint);
-    await quality.record(channel, 'turn', signals);
-  }
+  const hint = enabled ? handover.checkpoint(toolCalls, replies, stopped) : null;
+  await db.appendAgentMessages(practitioner.id, fresh, hint);
+  await quality.record(channel, 'turn', signals);
 
   return { replies, toolCalls, stopped, qualitySignals: [...signals] };
 }

@@ -195,6 +195,33 @@ function client(post, showToast, openView) {
       };
     });
   }
+  const form = document.querySelector('[data-plant-form]');
+  const importer = document.querySelector('[data-atlas-import]');
+  let attached = null;
+  function attach(atlas, source) {
+    attached = atlas || null;
+    importer.querySelector('[data-atlas-source]').textContent = attached ? 'As published · ' + source : '';
+    importer.querySelector('[data-atlas-clear]').hidden = !attached;
+    importer.querySelector('[data-atlas-paste]').value = '';
+    document.querySelector('[data-plant-preview]').hidden = true;
+  }
+  if (importer && form) {
+    importer.hidden = false;
+    importer.querySelector('[data-atlas-clear]').onclick = () => attach(null);
+    importer.querySelector('[data-atlas-check]').onclick = () => {
+      const atlas = importer.querySelector('[data-atlas-paste]').value.trim();
+      load('Check Atlas citation', 'atlas', { atlas }, plant => {
+        value('As published', plant.source);
+        element('p', 'This is a research lead. Check the full name and local context. Loading it replaces the draft fields only.');
+        element('button', 'Use in draft', panel, 'button primary').onclick = () => {
+          for (const key of ['local_name','botanical','language','region','source']) form.elements.namedItem(key).value = plant[key];
+          attach(plant.atlas, plant.source);
+          dialog.close();
+          form.elements.namedItem('local_name').focus();
+        };
+      });
+    };
+  }
   function inspect(id) {
     load('Review proposal', 'detail', { id }, row => {
       dialog.querySelector('h2').textContent = row.plant?.local_name || row.code + ' · ' + row.field;
@@ -204,12 +231,25 @@ function client(post, showToast, openView) {
         value('Proposed botanical name', p.botanical || 'Unconfirmed');
         value('Language and region', [p.language, p.region].filter(Boolean).join(' · ') || null);
         value('Source', p.source);
+        if (p.atlas) value('As published', row.original || 'Citation changed. Return for a new source.');
+        if (row.lessons?.length) {
+          element('h3','Earlier decisions for this name, language and region');
+          const names = new Set([p.botanical,...row.lessons.map(r => r.plant.botanical)].filter(Boolean));
+          if (names.size > 1) element('p','Different botanical names appear here. Check the original sources before deciding.');
+          for (const item of row.lessons) {
+            value(item.decision + ' · ' + (item.plant.botanical || 'unresolved'), item.reason);
+          }
+        }
         element('p', 'Approval keeps this suggestion for botanical review. It does not publish a plant or change how the bot identifies it.');
       } else {
         const diff = element('div', null, panel, 'owner-diff');
         value('At submission', row.before, diff);
         value('Proposed', row.after, diff);
         value('Source or reason', row.note);
+        if (row.lessons?.length) {
+          element('h3','Earlier decisions on this field of this record');
+          for (const item of row.lessons) value(item.decision, item.reason);
+        }
         element('p', 'This suggestion stays separate from the practitioner’s Vault. No message is sent.');
       }
       if (row.decision) {
@@ -221,13 +261,15 @@ function client(post, showToast, openView) {
             dialog.close();
             openView('plants', 'plant-name');
             const form = document.querySelector('[data-plant-form]');
+            attach(row.original ? row.plant.atlas : null, row.original);
+            form.reset();
             for (const [k,v] of Object.entries(row.plant)) if (form.elements.namedItem(k)) form.elements.namedItem(k).value = v;
             document.querySelector('[data-plant-preview]').hidden = true;
           };
         }
         return;
       }
-      const blocked = row.stale || (row.plant && !row.plant.botanical);
+      const blocked = row.stale || (row.plant && (!row.plant.botanical || (row.plant.atlas && !row.original)));
       if (blocked) element('p', row.stale ? 'The original field changed or is no longer active. Return for review.' : 'Return for a botanical name before approval.');
       const reason = textarea('Decision reason · required');
       const actions = element('div', null, panel, 'owner-buttons');
@@ -271,6 +313,10 @@ function client(post, showToast, openView) {
       value('Botanical name', plant.botanical || 'Unconfirmed');
       value('Language and region', [plant.language, plant.region].filter(Boolean).join(' · '));
       value('Source', plant.source);
+      if (attached) {
+        plant.atlas = attached;
+        value('Atlas citation', importer.querySelector('[data-atlas-source]').textContent);
+      }
       element('button', 'Submit for approval', panel, 'button primary').onclick = () => commit('owner/plant', plant);
     }
   });

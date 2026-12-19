@@ -17,7 +17,7 @@ function installFakeDb() {
     patients: [],
     treatments: [],
     events: [],
-    agentMessages: [],
+    agentMessages: [], reviews: [],
     corrections: [],
     audit: [],
     media: [],
@@ -36,6 +36,29 @@ function installFakeDb() {
   const now = () => new Date().toISOString();
 
   Object.assign(real, {
+    async practitionerReview(id,channel,action,code,draft,reason) {
+      const rows=store.reviews.filter(r=>r.id===id && r.channel===channel);
+      const old=rows.find(r=>r.draft);
+      if (old && old.expires<=Date.now()) old.draft=null;
+      if (action==='stage'||action==='clear') {
+        if (old) old.draft=null;
+        if (!draft) return null;
+        store.reviews.push({id,channel,code,topic:draft.topic,draft:structuredClone(draft),expires:Date.now()+600000});
+        return rows.filter(r=>r.topic && r.topic===draft.topic && r.reason).map(r=>r.reason).reverse().slice(0,3);
+      }
+      if (!old?.draft || old.code!==code) return null;
+      const pending=old.draft;
+      Object.assign(old,{draft:null,decision:action,reason:old.topic?reason:null});
+      return pending;
+    },
+    async applyReviewedEdit(id,record,before,after) {
+      const row=store.formulations.find(r=>r.practitioner_id===id && r.id===record);
+      if (!row || Object.keys(after).some(k=>!require('node:util').isDeepStrictEqual(row[k]??null,before[k]))) return false;
+      for (const field of Object.keys(after)) await real.recordCorrection({practitioner_id:id, formulation_id:record,
+        field,before:before[field],after:after[field],source:'practitioner_edit'});
+      Object.assign(row,after);
+      return true;
+    },
     getClient() {
       return { async rpc(name, args) {
         if (name !== 'care_channel_route') throw new Error('Unsupported fake RPC');

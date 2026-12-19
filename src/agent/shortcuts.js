@@ -20,7 +20,7 @@ async function shortcut({ content, practitioner, sourceMediaIds, channel, send, 
   }
 
   if (command === '/help') {
-    return answer('Tell me one plant name in your own words, send a voice note, or photograph a notebook page. You can correct the draft before saving.\n\n/recent shows your last three records.\n/feedback reports a problem.', home);
+    return answer('Tell me one plant name in your own words, send a voice note, or photograph a notebook page. Review each draft with its own Approve or Return code. A correction needs a new review.\n\n/recent shows your last three records.\n/feedback reports a problem.', home);
   }
   if (/^\/feedback(?:\s|$)/.test(command)) {
     if (!quality.enabled()) return answer('Problem reports are off. You can still ask me to correct a record.');

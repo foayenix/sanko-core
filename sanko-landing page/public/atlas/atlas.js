@@ -115,11 +115,30 @@ function start([papers, { taxa, aliases, names, similar }]) {
     el('sourceLink').textContent = active ? 'All papers ↓' : 'Catalogue sources →';
     el('examples').firstElementChild.textContent = active ? 'Faru' : 'Ewuro';
   }
-  function paperRow({p,table,label,language,code}) {
+  function paperRow({p,name,table,label,language,code}) {
     const line = node('div',null,'citation');
     line.append(node('strong', p.country + ' · ' + credit(p)),node('span','Table ' + table + (code ? ' · ' + code : '')));
     if (label) line.append(node('p',label + ' · ' + (language || 'Language unassigned')));
     line.append(link(p.title + ' ↗',p.url));
+    const copy = node('button','Copy Atlas citation');
+    const entry = p.entries.find(([n,t,l,g,c]) => n===name && t===table && l===label && g===language && c===code);
+    const citation = JSON.stringify(['Sanko Atlas 1',p.doi,entry]);
+    const feedback = node('small');
+    feedback.setAttribute('role','status');
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(citation);
+        feedback.textContent = 'Copied · unverified research lead';
+      } catch {
+        const field = node('textarea');
+        field.readOnly = true;
+        field.value = citation;
+        field.setAttribute('aria-label','Atlas citation for manual copying');
+        feedback.replaceChildren(field);
+        field.select();
+      }
+    };
+    line.append(copy, feedback);
     return line;
   }
   function researchItem(name, hits) {

@@ -289,6 +289,12 @@ function _plantsView({ speciesCount, landingSynced }) {
       <aside class="editor-panel">
         <h2>Propose one mapping</h2>
         <p>Check the name and citation before sending them for private review.</p>
+        <div data-atlas-import hidden>
+          <label>Atlas citation<textarea data-atlas-paste rows="2" placeholder="Paste a citation copied from a paper in the Atlas"></textarea></label>
+          <button type="button" class="button secondary" data-atlas-check>Check citation</button>
+          <p role="status" data-atlas-source></p>
+          <button type="button" class="button secondary" data-atlas-clear hidden>Detach citation</button>
+        </div>
         <form data-plant-form>
           <label>Local name<input id="plant-name" name="local_name" required placeholder="e.g. dongoyaro"></label>
           <label>Botanical grouping<input name="botanical" placeholder="Leave blank if unconfirmed"></label>

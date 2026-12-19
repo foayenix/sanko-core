@@ -143,7 +143,17 @@ app.post(['/admin/api/owner/:action', '/admin/api/review/correction'], express.j
   const body = req.body;
   const row = reviewExamples.find(r => r.id === body.id);
   if (req.params.action === 'record') return res.json(exampleRecord(body.code));
-  if (req.params.action === 'detail') return res.json(row);
+  const { citation, context } = require('../src/atlasReview');
+  if (req.params.action === 'atlas') {
+    const plant = citation(body.atlas);
+    return plant ? res.json(plant) : res.status(400).json({error:'Copy a current Atlas citation.'});
+  }
+  if (req.params.action === 'detail') {
+    if (!row?.plant) return res.json(row);
+    const lessons = reviewExamples.filter(r => r !== row && r.decision && r.plant &&
+      JSON.stringify(context(r.plant)) === JSON.stringify(context(row.plant))).reverse().slice(0,5);
+    return res.json({...row, lessons, original:citation(row.plant.atlas)?.source});
+  }
   if (req.params.action === 'decision') {
     if (!row || row.decision) return res.sendStatus(409);
     Object.assign(row, { decision: body.decision, reason: body.reason, decided_by: fixture.operator.ref, decided_at: ago(0) });

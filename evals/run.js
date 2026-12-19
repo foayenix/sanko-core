@@ -256,6 +256,19 @@ async function runCase(testCase, { installFakeDb, runAgent, llm, scoreCase }) {
         sendPatientConsent: async () => true,
         client: llm.getClient(),
       });
+      // Only the isolated fake store can play the reviewer in a synthetic case.
+      // Substitute the actual one-use receipt for its pending proposal so the
+      // scorer still checks real effects and counts each attempt exactly once.
+      const pending = result.toolCalls.at(-1);
+      const approval = result.replies.at(-1)?.choices?.[0];
+      if (fake.store.reviews && pending?.result?.pending && /^Approve [A-F0-9]{10}$/.test(approval) &&
+          testCase.expect?.tools?.includes(pending.name)) {
+        const receipt = await runAgent({ practitioner, content:approval, send:()=>{},
+          sendPatientConsent:async()=>true, client:llm.getClient() });
+        const confirmed = receipt.toolCalls[0];
+        if (confirmed?.name === pending.name) pending.result = confirmed.result;
+        result.replies.push(...receipt.replies);
+      }
       calls.push(...result.toolCalls);
       replies.push(...result.replies);
       for (const signal of result.qualitySignals ?? []) qualitySignals.add(signal);

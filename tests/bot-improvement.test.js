@@ -49,7 +49,10 @@ test('same-turn edits wait for a new message and a successful edit consumes the 
   assert.match(result.toolCalls[1].result.error, /new message/);
   assert.equal(store.formulations[0].notes, 'fresh');
   const next = await turn('Yes, change it', fakeClient([change(), textResponse('Done')]));
-  assert.equal(next.toolCalls[0].result.ok, true);
+  assert.equal(next.toolCalls[0].result.pending,true);
+  assert.equal(store.formulations[0].notes,'fresh');
+  const approved = await turn(next.replies.at(-1).choices[0]);
+  assert.equal(approved.toolCalls[0].result.ok,true);
   assert.equal(store.formulations[0].notes, 'dried');
   const stale = await turn('Another question', fakeClient([change(), textResponse('I must check')]));
   assert.equal(stale.toolCalls[0].result.ok, false);
@@ -71,12 +74,18 @@ test('repeated calls do not duplicate a record, a distinct second remedy still s
   const { turn, store } = setup(t);
   const result = await turn('Save both', fakeClient([save(), save({ ...input, confidence_score: 0.6 }),
     save({ ...input, plants: [{ local_name: 'ginger' }] }), textResponse('Done')]));
-  assert.equal(result.toolCalls[1].result.ok, false);
+  assert.equal(result.toolCalls.length,1);
+  const approve = result.replies.at(-1).choices[0];
+  await turn(approve);
+  await turn(approve);
+  assert.equal(store.formulations.length,1);
+  const other=await turn('Second',fakeClient([save({...input,plants:[{local_name:'ginger'}]})]));
+  await turn(other.replies.at(-1).choices[0]);
   assert.equal(store.formulations.length, 2);
-  assert.deepEqual(store.eventsOfType('bot_quality')[0].payload.codes, ['duplicate']);
+  assert.equal(store.reviews.filter(r=>r.decision==='approved').length,2);
 });
 
-test('when the model goes offline after a write the bot issues the real code and keeps the exchange', async t => {
+test('when the model goes offline a practitioner can approve the exact draft and get the real receipt', async t => {
   const { turn, store } = setup(t);
   let count = 0;
   const client = { messages: { async create() {
@@ -84,10 +93,13 @@ test('when the model goes offline after a write the bot issues the real code and
     return toolResponse('save_formulation', input, { text: 'Saving now.' });
   } } };
   const result = await turn('Save', client);
-  assert.match(result.replies.at(-1).text, /Saved \*FM-00001\*/);
+  assert.equal(store.formulations.length,0);
+  const confirmed=await turn(result.replies.at(-1).choices[0],client);
+  assert.equal(count,1);
+  assert.match(confirmed.replies.at(-1).text, /Saved \*FM-00001\*/);
   assert.match(store.agentMessages.at(-1).content[0].text, /FM-00001/);
   assert.equal(store.formulations.length, 1);
-  assert.deepEqual(store.eventsOfType('bot_quality')[0].payload.codes, ['interrupted', 'fallback']);
+  assert.doesNotMatch(JSON.stringify(store.agentMessages), /Saving now/);
 });
 
 test('a fabricated receipt is absent from both chat and history', async t => {
@@ -151,7 +163,7 @@ test('selected replay uses synthetic data and fails a repeated save across turns
   const greeting = fakeClient([textResponse('Please check your spelling.')]);
   const ok = await replay(['57-uncertain-name'], { ...deps, llm: { getClient: () => greeting } });
   assert.equal(ok[0].passed, true);
-  const client = fakeClient([textResponse('Save?'), save(), textResponse('Done'), save(), textResponse('Done')]);
+  const client = fakeClient([textResponse('Save?'), save(), save()]);
   const bad = await replay(['60-one-save'], { ...deps, llm: { getClient: () => client } });
   assert.equal(bad[0].passed, false);
 });

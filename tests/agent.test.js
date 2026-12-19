@@ -688,7 +688,7 @@ describe('runAgent', () => {
     assert.deepEqual(result.replies, [{ text: 'Check *FM-00001*.', choices: ['Done', 'Add another'] }]);
   });
 
-  it('runs a tool call and feeds the result back to the model', async () => {
+  it('stages a tool call and only commits the reviewed input outside inference', async () => {
     const p = fake.store.seedPractitioner();
     const sent = [];
     const client = fakeClient([
@@ -702,16 +702,14 @@ describe('runAgent', () => {
 
     const result = await runAgent({ practitioner: p, content: 'record my malaria remedy', send: t => sent.push(t), client });
 
-    assert.equal(fake.store.formulations.length, 1, 'the formulation must actually reach the Vault');
-    assert.equal(result.toolCalls[0].name, 'save_formulation');
-    assert.equal(result.toolCalls[0].result.short_code, 'FM-00001');
-    assert.deepEqual(sent, ['Saving that now.', 'Done — saved as FM-00001.']);
-
-    // Second API call must carry the tool_result back to the model
-    const secondCall = client.calls[1];
-    const lastMessage = secondCall.messages[secondCall.messages.length - 1];
-    assert.equal(lastMessage.content[0].type, 'tool_result');
-    assert.match(lastMessage.content[0].content, /FM-00001/);
+    assert.equal(fake.store.formulations.length,0);
+    assert.equal(result.toolCalls[0].result.pending,true);
+    assert.equal(client.calls.length,1);
+    assert.doesNotMatch(sent.join(' '),/Saving that now/);
+    const ok = await runAgent({practitioner:p,content:result.replies.at(-1).choices[0],send:t=>sent.push(t),client});
+    assert.equal(ok.toolCalls[0].result.short_code,'FM-00001');
+    assert.equal(fake.store.formulations.length,1);
+    assert.equal(client.calls.length,1);
   });
 
   it('marks a failed tool result as an error for the model', async () => {

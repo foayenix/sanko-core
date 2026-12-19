@@ -428,7 +428,7 @@ async function listTreatmentsForPatient(patient_id, practitioner_id, limit = 20)
 async function getTreatmentByShortCode(short_code, practitioner_id) {
   const { data, error } = await getClient()
     .from('treatments')
-    .select('*, patients(short_code, display_name)')
+    .select('*, patients(short_code, display_name), formulations(short_code)')
     .eq('short_code', short_code.toUpperCase())
     .eq('practitioner_id', practitioner_id)
     .eq('status', 'active')
@@ -1105,7 +1105,7 @@ async function listCorrectionsForExport({ onlyUnexported = true, limit = 5000 } 
     // silently fell back to bucketing by correction id — putting one
     // practitioner's phrasing in both train and test — and no consent check had
     // anyone to ask about.
-    .select('id, practitioner_id, training_classification, training_reviewed_by, field, before_value, after_value, source, model, created_at, formulations(short_code, original_text, original_language, condition_local, condition_std, plants, preparation, dosage)')
+    .select('id, practitioner_id, training_classification, training_reviewed_by, field, before_value, after_value, source, model, created_at, owner_reviews(decision), formulations(short_code, original_text, original_language, condition_local, condition_std, plants, preparation, dosage)')
     .order('created_at', { ascending: true })
     .limit(limit);
   if (onlyUnexported) query = query.is('exported_at', null);
@@ -1115,7 +1115,17 @@ async function listCorrectionsForExport({ onlyUnexported = true, limit = 5000 } 
 
   const { data, error } = await query;
   if (error) throw new Error(error.message);
-  return data ?? [];
+  return (data ?? []).filter(approvedForExport).map(row => {
+    const copy = { ...row };
+    delete copy.owner_reviews;
+    return copy;
+  });
+}
+
+// The formulation export also runs classification, consent and ledger checks.
+// An absent, pending or returned editorial decision must fail closed.
+function approvedForExport(row) {
+  return row.source !== 'admin_review' || row.owner_reviews?.decision === 'approved';
 }
 
 async function markCorrectionsExported(ids) {
@@ -1315,6 +1325,7 @@ async function exportAccount(practitioner_id) {
     ['specimens', 'specimens', query => query.eq('practitioner_id', practitioner_id)],
     ['patients', 'patients', query => query.eq('practitioner_id', practitioner_id)],
     ['treatments', 'treatments', query => query.eq('practitioner_id', practitioner_id)],
+    ['reviews', 'practitioner_reviews', query => query.eq('practitioner_id', practitioner_id)],
     ['conversations', 'agent_messages', query => query.eq('practitioner_id', practitioner_id)],
     ['events', 'events', query => query.eq('practitioner_id', practitioner_id)],
     ['corrections', 'corrections', query => query.eq('practitioner_id', practitioner_id)],
@@ -1684,7 +1695,19 @@ async function uploadPhoto(practitioner_id, buffer, mimeType) {
   return storagePath;
 }
 
+async function practitionerReview(p_owner,p_channel,p_action,p_code=null,p_draft=null,p_reason=null) {
+  const {data,error} = await getClient().rpc('practitioner_review',{p_owner,p_channel,p_action,p_code,p_draft,p_reason});
+  if (error) throw new Error('Private review storage unavailable');
+  return data;
+}
+async function applyReviewedEdit(p_owner,p_record,p_before,p_after,p_model,p_provider) {
+  const {data,error} = await getClient().rpc('apply_reviewed_edit',{p_owner,p_record,p_before,p_after,p_model,p_provider});
+  if (error) throw new Error('Could not verify change');
+  return data === true;
+}
+
 module.exports = {
+  practitionerReview, applyReviewedEdit, approvedForExport,
   getClient,
   logEvent,
   botQualityEvents,

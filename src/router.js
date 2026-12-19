@@ -322,6 +322,7 @@ async function runQueuedTurn({ from, messages, transport, practitioner, isNew })
     const content = await buildContent(messages, practitioner, transport);
     await agent.runAgent({
       channel: 'whatsapp',
+      typedMessage: messages.length === 1 && messages[0].type === 'text',
       allowShortcuts: messages.length === 1 && ['text', 'interactive'].includes(messages[0].type),
       practitioner,
       content,

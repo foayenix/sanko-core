@@ -587,7 +587,7 @@ const EXECUTORS = {
     };
   },
 
-  async update_formulation(input, { practitioner, readRecords }) {
+  async update_formulation(input, { practitioner, readRecords, reviewed }) {
     const row = await db.getFormulationByShortCode(input.short_code, practitioner.id);
     if (!row) return { ok: false, error: `No formulation ${input.short_code} in this Vault.` };
 
@@ -628,6 +628,15 @@ const EXECUTORS = {
     // record every time a practitioner corrected a quantity, because the model
     // no longer supplies them.
     if (input.plants !== undefined) input.plants = input.plants.map(resolveBotanical);
+    if (reviewed) {
+      const after = Object.fromEntries(FIELDS.filter(k => input[k] !== undefined).map(k => [k,input[k]]));
+      const ok = await db.applyReviewedEdit(practitioner.id,reviewed.details.record,reviewed.before,after,
+        reviewed.details.model,reviewed.details.provider);
+      if (!ok) return {ok:false,error:'This record changed during review.'};
+      await db.logEvent({ practitioner_id:practitioner.id,event_type:'formulation_edited',
+        payload:{short_code:row.short_code,fields:Object.keys(after)} });
+      return {ok:true,short_code:row.short_code,updated_fields:Object.keys(after),replaced:reviewed.before};
+    }
     const changed = [];
     // What each field held before this call. Handed back to the agent so it can
     // tell the practitioner what it wrote over in the words of the old record —
@@ -1234,6 +1243,7 @@ async function executeTool(name, input, context = {}) {
     return { ok: false, error: `Invalid ${name} input: ${errors.join('; ')}` };
   }
   try {
+    if (context.propose) return await context.propose(name, input ?? {}, context);
     return await executor(input ?? {}, context);
   } catch (err) {
     log.error('agent.tool_failed', { tool: name, error: err.message });
@@ -1241,4 +1251,4 @@ async function executeTool(name, input, context = {}) {
   }
 }
 
-module.exports = { TOOLS, EXECUTORS, executeTool, selectTools, VAULT_ONLY, PATIENT_TOOLS, DELETE_CONFIRMATION, UNREAD_MARKER, _unreadMarkers, _saidByPractitioner };
+module.exports = { _normalisePatientPhone, resolveBotanical, TOOLS, EXECUTORS, executeTool, selectTools, VAULT_ONLY, PATIENT_TOOLS, DELETE_CONFIRMATION, UNREAD_MARKER, _unreadMarkers, _saidByPractitioner };

@@ -1169,3 +1169,33 @@ test('editorial decisions are single-use, private, stale-aware and never update 
   assert.equal(await run(decide(plant)), 'incomplete');
   assert.equal(await run(decide(plant, 'returned')), 'returned');
 });
+
+test('review cards are private, expire, have one winner and guard multi-field edits', async () => {
+  const owner = uuid(), record = uuid();
+  await sql(`insert into practitioners(id,phone_number) values ('${owner}','+2348000009996');
+    insert into formulations(id,practitioner_id,notes,plants,confidence_score,status)
+    values ('${record}','${owner}','old','[{"local_name":"Example"}]',0.8,'active');`);
+  const review = (action,code,channel='whatsapp') =>
+    `select public.practitioner_review('${owner}','${channel}','${action}','${code}',
+      '{"name":"update_formulation","topic":"test"}','Check the spelling')`;
+  const run = command => sql('set role service_role; ' + command);
+  const edit = `select public.apply_reviewed_edit('${owner}','${record}','{"notes":"old","condition_std":null}',
+    '{"notes":"new","condition_std":"example"}','fixture','offline')`;
+  for (const role of ['anon','authenticated']) {
+    for (const command of [review('stage','A'),edit,'select * from practitioner_reviews']) {
+      await assert.rejects(sql('set role '+role+'; '+command),/permission denied/i);
+    }
+  }
+  assert.equal(await run(review('stage','A')),'[]');
+  assert.equal(await run(review('approved','A','simulator')),'');
+  const race = await Promise.all([run(review('returned','A')),run(review('returned','A'))]);
+  assert.equal(race.filter(Boolean).length,1);
+  assert.match(await run(review('stage','B')),/returned.*Check the spelling/);
+  await sql(`update practitioner_reviews set created_at=now()-interval '11 minutes' where practitioner_id='${owner}'`);
+  assert.equal(await run(review('approved','B')),'');
+  assert.equal(await run(edit),'t');
+  assert.equal(await run(edit),'f');
+  assert.equal(await sql(`select count(*) from corrections where formulation_id='${record}'`),'2');
+  await sql(`delete from practitioners where id='${owner}'`);
+  assert.equal(await sql(`select count(*) from practitioner_reviews where practitioner_id='${owner}'`),'0');
+});

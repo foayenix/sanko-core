@@ -106,3 +106,39 @@ test('each decision needs a reason, rejects stale actions and records only the a
     assert.equal((await call('decision', request)).status, 409);
   }
 });
+test('Atlas citations are checked on import and resubmission, and the published spelling survives edits', async () => {
+  const papers = require('../sanko-landing page/public/atlas/papers.json');
+  const paper = papers.find(p=>p.entries.some(e=>e[2]));
+  const entry = paper.entries.find(e=>e[2]);
+  const atlas = JSON.stringify(['Sanko Atlas 1',paper.doi,entry]);
+  assert.equal((await call('atlas',{atlas},'helper')).status,403);
+  assert.equal((await call('atlas',{atlas},'owner',false)).status,400);
+  const proposal = await (await call('atlas',{atlas})).json();
+  assert.equal(proposal.local_name,entry[2]);
+  assert.equal(proposal.botanical,entry[0]);
+  assert.ok(proposal.source.includes(paper.doi));
+  let saved;
+  store.submit = async plant=>{ saved=plant; return {id}; };
+  const altered = atlas.replace(entry[0],'Other spelling');
+  assert.equal((await call('atlas',{atlas:altered})).status,400);
+  assert.equal((await call('plant',{...proposal,atlas:altered})).status,400);
+  assert.equal(saved,undefined);
+  assert.equal((await call('plant',{...proposal,botanical:'Proposed alternative',decision:'approved'})).status,201);
+  assert.equal(saved.atlas,atlas);
+  assert.equal(saved.decision,undefined);
+  assert.equal(saved.botanical,'Proposed alternative');
+});
+test('plant precedents are scoped to the reviewed label, language and region and never decide the new row', async () => {
+  const plant={local_name:'Èwé',language:'Yorùbá',region:'Ogun',botanical:'Example',source:'Test'};
+  let filter;
+  const query = {
+    select:()=>query,eq:()=>query,maybeSingle:async()=>({data:{plant,decision:null}}),
+    contains:(field,ctx)=>{filter=ctx;return query;},not:()=>query,neq:()=>query,order:()=>query,
+    limit:async()=>({data:[{plant,decision:'returned',reason:'Check the voucher'}]}),
+  };
+  db.getClient=()=>({from:()=>query});
+  const detail=await (await call('detail',{id})).json();
+  assert.deepEqual(filter,{local_name:plant.local_name,language:plant.language,region:plant.region});
+  assert.equal(detail.lessons[0].reason,'Check the voucher');
+  assert.equal(detail.decision,null);
+});

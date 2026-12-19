@@ -1,5 +1,6 @@
 'use strict';
 
+const { citation, context } = require('./atlasReview');
 const db = require('./services/supabase');
 const { isOwner } = require('./utils/isOwner');
 const { isDeepStrictEqual } = require('node:util');
@@ -14,6 +15,11 @@ function cleanPlant(input) {
     if (typeof value !== 'string' || value.includes('\0')) return null;
     plant[key] = value.trim().normalize('NFC');
     if (plant[key].length > limit) return null;
+  }
+  if (input.atlas != null) {
+    const original = citation(input.atlas);
+    if (!original) return null;
+    plant.atlas = original.atlas;
   }
   return plant.local_name && plant.source ? plant : null;
 }
@@ -46,11 +52,16 @@ const store = {
   },
   async detail(id, reviewer_ref) {
     const row = checked(await db.getClient().from('owner_reviews')
-      .select('plant,decision,reason,decided_by,decided_at,submitted_by,submitted_at,corrections(id,practitioner_id,field,before_value,after_value,note,formulations(short_code))')
+      .select('plant,decision,reason,decided_by,decided_at,submitted_by,submitted_at,corrections(id,practitioner_id,formulation_id,field,before_value,after_value,note,formulations(short_code))')
       .eq('id', id).maybeSingle());
     if (!row) return null;
     const { corrections: correction, ...summary } = row;
-    if (row.plant) return summary;
+    if (row.plant) {
+      const lessons = checked(await db.getClient().from('owner_reviews')
+        .select('plant,decision,reason,decided_at').contains('plant',context(row.plant))
+        .not('decision','is',null).neq('id',id).order('decided_at',{ascending:false}).limit(5));
+      return { ...summary, lessons, original: citation(row.plant.atlas)?.source };
+    }
     if (!correction || !fields.includes(correction.field)) return null;
     const code = correction.formulations?.short_code;
     const values = code ? await store.record(code, reviewer_ref) : null;
@@ -58,10 +69,18 @@ const store = {
       await db.writeAuditEvent({ subject_id: correction.practitioner_id, action: 'read', resource_type: 'correction',
         resource_id: correction.id, metadata: { reviewer_ref, purpose: 'owner_review' } });
     }
-    return { ...summary, code, field: correction.field, before: correction.before_value, after: correction.after_value,
+    const lessons = values ? checked(await db.getClient().from('owner_reviews')
+      .select('decision,reason,decided_at,corrections!inner(formulation_id,field)')
+      .eq('corrections.formulation_id',correction.formulation_id).eq('corrections.field',correction.field)
+      .not('decision','is',null).neq('id',id).order('decided_at',{ascending:false}).limit(3)) : [];
+    return { ...summary, lessons, code, field: correction.field, before: correction.before_value, after: correction.after_value,
       note: correction.note, stale: !values || !isDeepStrictEqual(values[correction.field], correction.before_value) };
   },
   async decide(id, decision, reason, ref) {
+    if (decision === 'approved') {
+      const row = checked(await db.getClient().from('owner_reviews').select('plant').eq('id',id).maybeSingle());
+      if (row?.plant?.atlas && !citation(row.plant.atlas)) return 'citation';
+    }
     return checked(await db.getClient().rpc('decide_owner_review', {
       p_id: id, p_decision: decision, p_reason: reason, p_owner: ref,
     }));
@@ -85,6 +104,11 @@ function install(router, auth, json, guard) {
       if (err.code === '23505') return res.status(409).json({ error: 'That mapping is already awaiting review.' });
       res.status(503).json({ error: 'Review unavailable. Refresh the inbox to check the latest state.' });
     }
+  });
+  route('atlas', async ({ atlas }, ref, res) => {
+    const plant = citation(atlas);
+    if (!plant) return res.status(400).json({error:'This citation does not match the current Atlas. Copy the entry again.'});
+    res.json(plant);
   });
   route('plant', async (body, ref, res) => {
     const plant = cleanPlant(body);
@@ -110,7 +134,8 @@ function install(router, auth, json, guard) {
     }
     const result = await store.decide(id, decision, reason.trim(), ref);
     if (result !== decision) {
-      const message = result === 'stale' ? 'The original field changed. Return this proposal and check the latest record.' :
+      const message = result === 'citation' ? 'Return this proposal and check the latest Atlas source.' :
+        result === 'stale' ? 'The original field changed. Return this proposal and check the latest record.' :
         result === 'incomplete' ? 'A botanical name is required for approval.' : 'This item is no longer pending. Refresh to see the decision.';
       return res.status(409).json({ error: message });
     }
