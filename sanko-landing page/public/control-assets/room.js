@@ -9,36 +9,45 @@ byId('reveal')?.addEventListener('click', () => {
 });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 if (byId('server')) {
-  const standard = 'http://127.0.0.1:3000';
+  const suggested = 'http://127.0.0.1:7319';
   const key = 'sanko.privateOrigin.v1';
   function valid(raw) {
     const url = new URL(raw);
+    const loopback = url.protocol === 'http:' && url.hostname === '127.0.0.1' && Number(url.port) >= 1024;
     if (url.username || url.password || url.pathname !== '/' || url.search || url.hash ||
-      (url.protocol !== 'https:' && url.origin !== standard)) throw new Error('Invalid address');
+      (url.protocol !== 'https:' && !loopback)) throw new Error('Invalid address');
     return url.origin;
   }
   function link(origin) {
     byId('address').value = origin;
-    byId('host').textContent = new URL(origin).host;
-    document.querySelectorAll('[data-local]').forEach(a => { a.href = origin + a.dataset.local; });
-    byId('route').textContent = origin === standard ?
-      'These links only work on the computer running Sanko. Change the server address above for access from another device.' :
-      'Check your private server address before signing in. This site does not check the connection.';
+    byId('host').textContent = origin ? new URL(origin).host : 'Set up access';
+    document.querySelectorAll('[data-local]').forEach(a => {
+      if (origin) a.href = origin + a.dataset.local;
+      else a.removeAttribute('href');
+    });
+    byId('settings').open = !origin;
+    byId('route').textContent = !origin ? 'Set your server address before opening these links.' :
+      origin.startsWith('http:') ? 'Local links work only on the computer running Sanko. Check the port before signing in.' :
+        'Check your private server address before signing in. This site does not check the connection.';
   }
   function set(origin) {
     try {
-      if (origin === standard) localStorage.removeItem(key);
-      else localStorage.setItem(key,origin);
-      byId('notice').textContent = 'Server address saved on this browser.';
-    } catch { byId('notice').textContent = 'Browser storage is off. Address set for this visit.'; }
+      if (origin) localStorage.setItem(key,origin);
+      else localStorage.removeItem(key);
+      byId('notice').textContent = origin ? 'Server address saved on this browser.' : 'Address cleared.';
+    } catch { byId('notice').textContent = 'Browser storage is off. Changes apply to this visit.'; }
     link(origin);
   }
-  try { link(valid(localStorage.getItem(key) || standard)); } catch { link(standard); }
-  byId('clear').onclick = () => set(standard);
+  try { link(valid(localStorage.getItem(key))); } catch { link(''); }
+  byId('local').onclick = () => {
+    byId('address').value = suggested;
+    byId('notice').textContent = 'Save to update the links. This does not change the port on your server.';
+  };
+  byId('clear').onclick = () => set('');
   byId('server').onsubmit = event => {
     event.preventDefault();
     try { set(valid(byId('address').value.trim())); }
-    catch { byId('notice').textContent = 'Use the HTTPS origin only, without a path, password or query.'; }
+    catch { byId('notice').textContent = 'Enter a private HTTPS origin or http://127.0.0.1 with a port from 1024 to 65535. Leave out paths and credentials.'; }
   };
   Promise.all(['catalogue','papers'].map(async file => {
     const response = await fetch('/atlas/'+file+'.json');

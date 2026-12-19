@@ -27,18 +27,27 @@ function check(key, header, now) {
 }
 
 const logo = '<a class="brand" href="/"><svg viewBox="0 0 75 81" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M0 0H39L49 11V28H75V57H49V81H0Z M19 14H31V27H19Z"/></svg>SANKO</a>';
+const icons = {
+  Light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  Dark: '<path d="M21 13a9 9 0 1 1-10-10 7.5 7.5 0 0 0 10 10Z"/>',
+  System: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/>',
+};
+const themes = `<div class="themes" role="radiogroup" aria-label="Appearance" hidden>${Object.entries(icons).map(([name,icon]) =>
+  `<label title="${name}"><input type="radio" name="theme" value="${name.toLowerCase()}" aria-label="${name}">
+  <span><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${name}</span></span></label>`).join('')}</div>`;
 function page(title, main, authenticated = false) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <title>${title} · Sanko</title><link rel="icon" href="/favicon.svg">
+<script src="/control-assets/theme.js"></script>
 <link rel="stylesheet" href="/control-assets/room.css">
 <script src="/control-assets/room.js" defer></script>
 ${authenticated ? '<link rel="stylesheet" href="/control-assets/growth.css"><script type="module" src="/control-assets/growth.js"></script>' : ''}</head>
 <body class="${authenticated ? 'room' : 'entry'}">
-<header><div class="bar">${logo}${authenticated ?
+<header><div class="bar">${logo}${themes}${authenticated ?
     '<form method="post" action="/control-room"><input type="hidden" name="action" value="logout"><button class="outline">Sign out</button></form>' :
-    '<a href="/">← Back to website</a>'}</div></header>
+    '<a href="/">← Back<span class="wide"> to website</span></a>'}</div></header>
 ${main}</body></html>`;
 }
 
@@ -67,18 +76,20 @@ function room(storageKey, remaining) {
 <section class="private">
 <div class="kicker">Private workspace</div><h2>Home server</h2>
 <p>Open the full Control Room on your own server. You’ll sign in there separately. Practitioner records stay on the server.</p>
+<details id="settings"><summary>Server address · <span id="host">Set up access</span></summary>
+<p>On this computer, enter the address and port your Sanko server uses. From another device, use your private HTTPS address. Only save addresses you control.</p>
+<form id="server"><label for="address">Server URL</label>
+<input type="url" id="address" required placeholder="http://127.0.0.1:7319" autocomplete="off">
+<div class="port-help"><button type="button" id="local">Use port 7319</button>
+<span>Port 3000 busy? Set <code>PORT=7319</code> in your server’s <code>.env</code> and restart Sanko first.</span></div>
+<button class="secondary">Save on this browser</button> <button type="button" id="clear">Reset</button>
+<p role="status" id="notice"></p></form></details>
+<p class="hint" id="route">Set your server address before opening these links.</p>
 <a class="primary" data-local="/admin/" target="_blank" rel="noopener noreferrer">Open Control Room <span>↗</span></a>
 <div class="tools">
 ${[['approvals','Approvals'],['review','Flagged items'],['vault','Vault records'],['transcripts','Readings'],['signups','Applications'],['quality','Bot quality'],['plants','Plant proposals'],['system','System health']].map(([id,label]) =>
     '<a data-local="/admin/#' + id + '" target="_blank" rel="noopener noreferrer">' + label + ' <span>↗</span></a>').join('')}
 <a data-local="/simulator" target="_blank" rel="noopener noreferrer">Bot simulator <span>↗</span></a></div>
-<details id="settings"><summary>Server address · <span id="host">Set up access</span></summary>
-<p>On the computer running Sanko, use the local address below. On another device, enter the private HTTPS address of your server. Use only an address you control.</p>
-<form id="server"><label for="address">Server URL</label>
-<input type="url" id="address" required placeholder="https://your-server" autocomplete="off">
-<button class="secondary">Save on this browser</button> <button type="button" id="clear">Reset</button>
-<p role="status" id="notice"></p></form></details>
-<p class="hint" id="route">Links require your home server to be running and reachable.</p>
 </section>
 <section class="atlas"><div class="kicker">Published sources</div><h2>Atlas overview</h2>
 <div class="stats"><a href="/atlas/"><b id="taxa">—</b>Catalogue names</a><a href="/atlas/#nigeria"><b id="names">—</b>Research spellings</a><a href="/atlas/#sources"><b id="papers">—</b>Source papers</a></div>

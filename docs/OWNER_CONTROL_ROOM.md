@@ -28,6 +28,24 @@ sign-ups, source readings and submitting suggestions through Review remain.
 If you alone should review those areas, configure only your named account.
 This is not a general staff permission system.
 
+## Connect the website to your server
+
+The website only opens links. Saving an address does not start a service, check
+its identity or send it the website password. With no address saved, the links
+are inactive. Keep the two sign-ins separate.
+
+When another app already uses port 3000, choose a free port such as 7319.
+On the server, set `PORT=7319` in the private, untracked `.env` for Sanko and
+restart the configured backend. Keep `SANKO_LOCAL_ONLY=true` for a fully local
+setup with the required local dependencies. Update any existing local proxy
+upstream and enabled service origins that depend on the old port.
+
+In the Control Room on that same machine, expand **Server address**, choose
+**Use port 7319** or enter the correct `http://127.0.0.1:PORT`, then choose
+**Save on this browser**. Verify it is the Sanko process before signing in.
+On another device, use the private HTTPS origin without a path or credentials.
+**Reset** removes the saved connection and disables the links.
+
 ## Daily work
 
 - **Today** links to approvals, test applications, unanswered enquiries and
