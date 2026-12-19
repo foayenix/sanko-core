@@ -1,0 +1,30 @@
+name: Library integration
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/library.yml'
+      - 'src/library/**'
+      - 'ops/library.compose.yml'
+      - 'scripts/library.js'
+      - 'scripts/test-library.js'
+permissions:
+  contents: read
+concurrency:
+  group: paperless-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  paperless:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Test local intake on a disposable Paperless installation
+        run: node scripts/test-library.js
