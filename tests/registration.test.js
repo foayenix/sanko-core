@@ -239,7 +239,18 @@ describe('a whole turn', () => {
     const [refused, ...rest] = result.toolCalls;
     assert.equal(refused.name, 'save_formulation');
     assert.equal(refused.result.ok, false);
-    assert.equal(rest.at(-1).result.ok, true);
+    assert.equal(rest.at(-1).name,'set_practice_details');
+    assert.equal(rest.at(-1).result.pending,true);
+    assert.equal(practitioner.region,null);
+    const turn = content => runAgent({practitioner,content,send:text=>replies.push(text),client});
+    await turn(result.replies.at(-1).choices[0]);
+    assert.equal(practitioner.region,'Ibadan');
+    assert.equal(fake.store.formulations.length,0);
+    const entry = await turn('Please prepare the record now');
+    assert.equal(entry.toolCalls[0].result.pending,true);
+    assert.equal(fake.store.formulations.length,0);
+    const saved = await turn(entry.replies.at(-1).choices[0]);
+    assert.equal(saved.toolCalls[0].result.ok,true);
 
     // The refusal is the agent's business, not the practitioner's.
     const said = replies.join(' ');

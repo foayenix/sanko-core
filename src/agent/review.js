@@ -70,9 +70,9 @@ async function snapshot(name, input, ctx) {
 async function stage(name, input, ctx, options) {
   if (!Object.hasOwn(actions,name)) return blocked('No approval workflow for this action.');
   if (name === 'update_formulation' && (!ctx.readRecords.has(input.short_code.toUpperCase()) ||
-      !fields.some(k => Object.hasOwn(input,k)))) return blocked('Read this record first and ask about the change in a new message.');
+      !fields.some(k => Object.hasOwn(input,k)))) return blocked('You have not read this record or supplied a change. Read it first and ask about the change in a new message.');
   if (name === 'save_specimen' && !_saidByPractitioner(input.local_name, ctx.currentUserText)) {
-    return blocked('Ask the practitioner for the plant name in their own words.');
+    return blocked('You have not been told this name. Ask the practitioner for the plant name in their own words.');
   }
   const state = await snapshot(name,input,ctx);
   if (!state || (name === 'save_specimen' && !state.details.media)) return blocked('Check the original record or resend the photo.');
@@ -102,7 +102,7 @@ async function stage(name, input, ctx, options) {
   if (preview.length > 3700) return blocked('Too long for one review. Split the entry into smaller parts. Nothing saved.');
   const code = randomBytes(5).toString('hex').toUpperCase();
   let lessons;
-  try { lessons = await call(options,'stage',code,{ name,input,state,topic }); }
+  try { lessons = await call(options,'stage',code,{ name,input,state,topic, spoken:name === 'save_specimen' ? ctx.currentUserText : null }); }
   catch { return {ok:false, unavailable:true}; }
   if (!Array.isArray(lessons)) return {ok:false, unavailable:true};
   return { ok: false, pending: true, preview, code, lessons, topic: Boolean(topic) };
@@ -151,7 +151,7 @@ async function receive(options) {
   const { name,input,state } = draft;
   if (decision === 'returned') return answer('Returned without applying. Tell me what to correct for a new review.');
   if (!Object.hasOwn(actions,name) || !selectTools().some(t => t.name === name)) return answer(changed);
-  const ctx = { practitioner, inboundMessageKey:options.inboundMessageKey, currentUserText:input.local_name || '',
+  const ctx = { practitioner, inboundMessageKey:options.inboundMessageKey, currentUserText:draft.spoken || '',
     readRecords:new Set([input.short_code?.toUpperCase()]), sendPatientConsent:options.sendPatientConsent,
     reviewed:state };
   // A photo attached in the proposal turn can be used only while still current.

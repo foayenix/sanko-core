@@ -359,7 +359,7 @@ describe('end to end: a photographed plant becomes a record', () => {
     vision.transcribePage = originals.transcribePage;
   });
 
-  it('asks on the photo turn, records on the answer turn, and never names the plant itself', async () => {
+  it('asks on the photo turn, records only after name and review, and never names the plant itself', async () => {
     const practitioner = fake.store.seedPractitioner();
     const sent = [];
     const send = async text => { sent.push(text); };
@@ -375,8 +375,8 @@ describe('end to end: a photographed plant becomes a record', () => {
     assert.equal(fake.store.specimens.length, 0, 'nothing is recorded until they have said what it is');
     assert.equal(fake.store.media.length, 1, 'but the photo is already archived');
 
-    // Turn two: they answer, and the agent records what they said.
-    await runAgent({
+    // The practitioner gives the name before reviewing the proposed label.
+    const draft = await runAgent({
       practitioner,
       content: `We call it ${RESOLVED}. I use the bark.`,
       send,
@@ -386,6 +386,9 @@ describe('end to end: a photographed plant becomes a record', () => {
       ]),
     });
 
+    assert.equal(fake.store.specimens.length,0);
+    assert.match(draft.replies[0].text,/Hunteria umbellata/);
+    await runAgent({practitioner,send,content:draft.replies.at(-1).choices[0],client:fakeClient([])});
     assert.equal(fake.store.specimens.length, 1);
     const specimen = fake.store.specimens[0];
     assert.equal(specimen.local_name, RESOLVED);

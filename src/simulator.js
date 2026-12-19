@@ -285,6 +285,7 @@ router.post('/reset', simulatorAuth, express.json(), async (req, res) => {
   const phone = _phoneFor(req, req.body?.phone);
   try {
     const { practitioner } = await getOrCreatePractitioner(phone);
+    await db.practitionerReview(practitioner.id,'simulator','clear');
     await db.clearAgentMessages(practitioner.id);
     res.json({ ok: true, phone });
   } catch (err) {

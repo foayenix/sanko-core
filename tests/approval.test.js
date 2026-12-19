@@ -107,3 +107,31 @@ test('the approval button works through the WhatsApp router with inference offli
   await turn(approve);
   assert.equal(store.formulations.length,1);
 });
+test('an account link requires explicit approval, stays out of chat history and cannot be replayed',async t=>{
+  const {turn,store}=setup(t);
+  const [approve]=buttons(await turn('export',[toolResponse('export_account',{})]));
+  assert.equal(store.uploads.length,0);
+  const sent=await turn(approve);
+  assert.match(sent.replies[0].text,/signed/);
+  await turn(approve);
+  assert.equal(store.uploads.length,1);
+  assert.doesNotMatch(JSON.stringify(store.agentMessages),/signed\//);
+});
+test('an invitation shows the final destination and needs practitioner approval before patient consent',async t=>{
+  const {turn,store}=setup(t);
+  for (const [key,value] of Object.entries({PATIENT_TRACKING_ENABLED:'true',AGENT_TOOLS:'full'})) {
+    const prior=process.env[key];
+    process.env[key]=value;
+    t.after(()=>{ if (prior==null) delete process.env[key]; else process.env[key]=prior; });
+  }
+  const sent=[];
+  const options={sendPatientConsent:async data=>{sent.push(data);return true;}};
+  const proposal=await turn('prepare invitation',[toolResponse('create_patient',
+    {display_name:'Test Patient',phone_number:'08000000888'})],options);
+  assert.match(proposal.replies[0].text,/\+2348000000888/);
+  assert.equal(sent.length,0);
+  assert.equal(store.patients.length,0);
+  await turn(buttons(proposal)[0],[],options);
+  assert.equal(sent.length,1);
+  assert.equal(store.patients[0].consent_status,'pending');
+});
