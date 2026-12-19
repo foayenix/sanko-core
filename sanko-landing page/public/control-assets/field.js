@@ -50,7 +50,7 @@ function capture(r,p) {
     (r.reason?`<div class="f-warn"><b>Correction requested</b><br>${esc(r.reason)}</div>`:'')+
     `<blockquote>“${p.quote}”<footer>${p.name} · Sample response in English</footer></blockquote>
     <p>Choose what you heard. Leave any uncertainty visible.</p>
-    <form id="field-interview">${questions.map(([title,label,opts],i)=>`<fieldset><legend>${i+1}. ${label}</legend>
+    <form id="field-interview">${questions.map(([,label,opts],i)=>`<fieldset><legend>${i+1}. ${label}</legend>
       ${opts.map((v,j)=>`<label><input type="radio" name="q${i}" value="${j}" required ${picks[i]===v?'checked':''}><span>${v}</span></label>`).join('')}</fieldset>`).join('')}
     <p class="f-soft">${privacy}</p>
     <button class="go">Send for read-back →</button></form>`;
