@@ -143,3 +143,17 @@ test('Failed tasks are visible and retries are explicit, uncertain files require
   await store.run();
   assert.equal(store.list()[0].state,'review');
 });
+
+test('Repeated deposits share a pending upload and stay idempotent during OCR',async t=>{
+  let calls=0, release;
+  const gate=new Promise(resolve=>{ release=resolve; });
+  const store=archive({upload:async()=>{ calls++; return randomUUID(); },
+    task:async()=>{ await gate; return {}; }},storage(t));
+  const submit=()=>store.receive('sample.txt',Buffer.from('same'),'OP-ABCD');
+  const pair=await Promise.all([submit(),submit()]);
+  assert.deepEqual(pair.map(x=>x.duplicate),[false,true]);
+  const processing=store.run();
+  try { assert.equal((await submit()).duplicate,true); } finally { release(); }
+  await processing;
+  assert.equal(calls,1);
+});

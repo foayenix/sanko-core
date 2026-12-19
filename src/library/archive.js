@@ -30,11 +30,15 @@ function archive(api, directory, model) {
     active.add(id);
     try { return await fn(); } finally { active.delete(id); }
   }
+  const incoming=new Map();
   async function receive(name,bytes,who) {
     const id=digest(bytes);
-    return once(id,async()=>{
-      const old=rows.get(id);
-      if (old && old.state!=='failed') return { duplicate:true, row:show(old) };
+    // An accepted receipt is already a duplicate while OCR or filing owns the
+    // processing lock. Concurrent submissions share the first upload.
+    const old=rows.get(id);
+    if (old && old.state!=='failed') return { duplicate:true, row:show(old) };
+    if (incoming.has(id)) return { duplicate:true, row:(await incoming.get(id)).row };
+    const submission=once(id,async()=>{
       const added=new Date().toISOString();
       const row={ id,name,added,title:name.replace(/\.[^.]+$/,'').replace(/[_]+/g,' ').trim().slice(0,120)||'Untitled',
         state:'reading',history:[...(old?.history||[]),{ action:'Submitted',who,at:added }] };
@@ -42,6 +46,8 @@ function archive(api, directory, model) {
       const task=await api.upload(name,bytes);
       return { duplicate:false,row:show(commit({...row,task})) };
     });
+    incoming.set(id,submission);
+    try { return await submission; } finally { incoming.delete(id); }
   }
   async function apply(row,doc,shelf,title,reason,who,suggested) {
     const fields=await api.file(row,doc,shelf,title);
